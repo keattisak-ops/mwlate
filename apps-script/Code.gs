@@ -15,6 +15,7 @@
 var SHEET_ID = 'ใส่_ID_ของ_Google_Sheet';   // ส่วนของลิงก์ชีตระหว่าง /d/ กับ /edit
 var INITIAL_ADMIN_PASSWORD = '';   // ใส่รหัสผ่านผู้ดูแลก่อนกด Run setup (หรือตั้ง Script property ADMIN_PASSWORD เอง)
 var INITIAL_TEACHER_PASSWORD = '';   // รหัสผ่านของชื่อผู้ใช้ teacher (ใส่ก่อนกด Run setup)
+var SEED_KEY = '';   // ใช้ชั่วคราวตอนนำเข้ารายชื่อครั้งแรก (ว่าง = ปิด)
 var TABLES = ['terms', 'classes', 'students', 'teachers', 'lates'];
 var PARTS = ['settings'].concat(TABLES);
 var SHEETS = { settings: 'ตั้งค่า', terms: 'ภาคเรียน', classes: 'ชั้นเรียน', students: 'นักเรียน', teachers: 'ครู', lates: 'มาสาย' };
@@ -65,6 +66,24 @@ var API_ = {
       if (p === teacherPw_()) return { token: issue_('teacher', Utilities.getUuid()), role: 'teacher' };
     }
     failed_(); throw err_('bad_login');
+  },
+  // นำเข้ารายชื่อครั้งแรก: เขียนเฉพาะแผ่นงานที่ยังว่าง (ใช้ได้เมื่อ SEED_KEY ไม่ว่างเท่านั้น)
+  seed: function (q) {
+    if (!SEED_KEY || String(q.key || '') !== SEED_KEY) throw err_('forbidden');
+    var d = q.data || {};
+    return locked_(function () {
+      var res = {};
+      TABLES.forEach(function (k) {
+        var rows = d[k] || [], t = readTable_(k);
+        if (!rows.length || t.rows.length) { res[k] = 'kept ' + t.rows.length; return; }
+        writeAll_(t, rows.map(function (o) { var c = {}; Object.keys(o).forEach(function (f) { c[f] = o[f]; }); c.id = String(o.id); return c; }));
+        bump_(k); res[k] = 'added ' + rows.length;
+      });
+      var st = readSettings_(), add = d.settings || {};
+      Object.keys(add).forEach(function (k) { if (st[k] === undefined || k === 'roster' || k === 'staff') st[k] = add[k]; });
+      writeSettings_(st); bump_('settings');
+      return { result: res };
+    });
   },
   revs: function (q) { auth_(q.t); return { revs: revs_() }; },
   load: function (q) {
