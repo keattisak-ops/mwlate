@@ -453,7 +453,7 @@ function alpha(hex,a){const{r,g,b}=hexToRgb(hex);return `rgba(${r},${g},${b},${a
 /* ------------------------------ State ------------------------------ */
 let DB=null, _ver=0, _mapsVer=-1, _maps=null;
 let UI=Object.assign({dark:matchMedia('(prefers-color-scheme: dark)').matches,collapsed:false,tourHidden:false,groups:{},lastTeacher:''},safeJSON(localStorage.getItem(UIK))||{});
-let isAdmin=!!localStorage.getItem(AUTHK);
+let isAdmin=!!(localStorage.getItem(AUTHK)||sessionStorage.getItem(AUTHK));
 let current='dashboard', navToken=0, charts=[], observers=[], pendingPage=null, pendingTour=false;
 const S={dash:null,lv:'',rd:{date:today(),level:'',room:'',q:''},sd:today(),sw:today(),sm:today().slice(0,7),stu:{cls:'',q:''},
   rec:{date:today(),time:nowHM(),auto:true,reason:'',teacher:'',note:'',tab:'search',cls:'',q:''}};
@@ -547,7 +547,13 @@ const canon=o=>JSON.stringify(sortDeep(o));
 const clean=o=>JSON.parse(JSON.stringify(o));
 // ใช้ชีตเมื่อเปิดผ่านเว็บ · บน localhost ใช้เฉพาะเมื่อใส่ ?gs (ทดสอบ: ?gs&api=ลิงก์ทดสอบ)
 const gsWanted=()=>/^https?:$/.test(location.protocol)&&!QS.has('local')&&(!IS_LOCALHOST||QS.has('gs'));
-const gsTok=()=>localStorage.getItem(TKA)||localStorage.getItem(TKT)||'';
+const store2=k=>localStorage.getItem(k)||sessionStorage.getItem(k);
+const gsTok=()=>store2(TKA)||store2(TKT)||'';
+const gsDrop=k=>{localStorage.removeItem(k);sessionStorage.removeItem(k);};
+// จดจำ = อยู่ในระบบตลอด (localStorage) · ไม่จดจำ = ออกจากระบบเมื่อปิดเบราว์เซอร์ (sessionStorage)
+const gsKeep=(role,token,remember)=>{const k=role==='admin'?TKA:TKT;gsDrop(k);(remember?localStorage:sessionStorage).setItem(k,token);};
+const REMK='mlLate.remember';
+const rememberBox=()=>`<label class="flex items-center gap-2.5 text-sm cursor-pointer select-none"><input type="checkbox" name="rm" class="w-4 h-4 rounded" style="accent-color:var(--primary)" ${localStorage.getItem(REMK)==='0'?'':'checked'}><span>จดจำรหัสผ่าน <span class="muted">(เครื่องนี้อยู่ในระบบตลอด ไม่ต้องเข้าสู่ระบบใหม่)</span></span></label>`;
 const gsErr=(code,msg)=>Object.assign(new Error(msg||code),{code});
 async function api(a,body={}){
   let r;
@@ -600,7 +606,7 @@ async function gsPoll(){
 // โทเค็นหมดอายุ / ผู้ดูแลเปลี่ยนรหัส → กลับไปหน้าใส่รหัส
 function gsAuthFail(e){
   if(e?.code!=='auth')return console.warn(e);
-  localStorage.removeItem(localStorage.getItem(TKA)?TKA:TKT);
+  gsDrop(store2(TKA)?TKA:TKT);
   if(!GS.reloading){GS.reloading=true;toast('warning','สิทธิ์เข้าใช้งานหมดอายุ กรุณาเข้าใช้งานใหม่');setTimeout(()=>location.reload(),1200);}
 }
 // รีเฟรชหน้าจอเมื่อมีข้อมูลใหม่จากเครื่องอื่น โดยไม่รบกวนสิ่งที่ผู้ใช้กำลังพิมพ์
@@ -660,7 +666,7 @@ const gsIdle=async(ms=15000)=>{const t=Date.now();while((GS.busy||GS.out.length)
 addEventListener('beforeunload',e=>{if(GS.on&&(GS.busy||GS.out.length)){e.preventDefault();e.returnValue='';}});
 
 /* ---------- เข้าใช้งาน ---------- */
-const loginErr=e=>({bad_login:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',bad_code:'รหัสครูไม่ถูกต้อง',no_code:'ผู้ดูแลยังไม่ได้ตั้งรหัสครู',
+const loginErr=e=>({bad_login:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',bad_code:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',no_code:'ยังไม่ได้ตั้งรหัสผ่านของครูใน Apps Script (TEACHER_PASSWORD)',
   no_admin:'ยังไม่ได้ตั้งรหัสผ่านผู้ดูแลใน Apps Script (Script property: ADMIN_PASSWORD)',locked:'ลองผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่',
   network:'เชื่อมต่อระบบไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต',auth:'สิทธิ์เข้าใช้งานหมดอายุ'}[e?.code]||'เข้าใช้งานไม่สำเร็จ ('+(e?.message||e?.code||'error')+')');
 // โหลดข้อมูลทั้งหมดด้วยโทเค็นที่มี (ผู้ดูแลก่อน แล้วจึงครู) → false ถ้าไม่มีสิทธิ์
@@ -670,7 +676,7 @@ async function gsEnter(){
   DB={settings:{},terms:[],classes:[],students:[],teachers:[],lates:[]};
   let j;
   try{j=await api('load',{t,tables:PARTS});}
-  catch(e){if(e.code!=='auth')throw e;localStorage.removeItem(localStorage.getItem(TKA)?TKA:TKT);return gsEnter();}
+  catch(e){if(e.code!=='auth')throw e;gsDrop(store2(TKA)?TKA:TKT);return gsEnter();}
   GS.revs={...j.revs};
   for(const k of PARTS)if(k==='settings')DB.settings=j.data.settings||{};else DB[k]=j.data[k]||[];
   takeSnap(); // สำเนาของข้อมูลในชีต
@@ -692,53 +698,46 @@ async function gsShowGate(){
   DB={settings:Object.fromEntries(Object.entries(brand).filter(([k,v])=>BRAND_KEYS.includes(k)&&v!=null)),terms:[],classes:[],students:[],teachers:[],lates:[]};
   normalizeSettings();_ver++;applyTheme();renderBrand();
   const st=DB.settings,g=document.createElement('div');g.id='gate';
-  const note=pub.hasCode?'':'ผู้ดูแลยังไม่ได้ตั้ง “รหัสครู” — ผู้ดูแลกรุณาเข้าสู่ระบบ แล้วตั้งรหัสที่หน้า โลโก้และข้อมูลโรงเรียน';
   g.innerHTML=`<div class="gate-card card p-6 sm:p-8 fade-in">
     <div class="flex flex-col items-center text-center"><div class="logo-box !h-16 !max-w-[200px] [&>img]:!max-h-16">${logoHTML()}</div>
       <div class="font-extrabold text-xl mt-4">${esc(st.title)}</div><div class="muted">${esc(st.school)}</div></div>
-    <form id="gateCode" class="mt-6 space-y-3 ${pub.hasCode?'':'hidden'}">
-      <label class="label" for="gCode">รหัสครู</label>
-      <div class="relative"><i class="ph ph-key in-ic"></i><input id="gCode" type="password" class="input pl-11 !h-12" autocomplete="off" placeholder="ใส่รหัสที่ได้รับจากผู้ดูแล" required></div>
-      <button class="btn btn-primary w-full !h-12 justify-center"><i class="ph-bold ph-sign-in text-lg"></i>เข้าใช้งาน</button>
-      <p class="text-xs muted text-center">ใส่รหัสครั้งเดียว เครื่องนี้จะจำไว้</p>
-    </form>
-    ${note?`<div class="mt-6 rounded-2xl p-3 text-sm flex gap-2" style="background:color-mix(in srgb,#f59e0b 14%,transparent)"><i class="ph-duotone ph-warning text-xl" style="color:#f59e0b"></i><span>${note}</span></div>`:''}
-    <div class="mt-5 text-center"><button type="button" id="gateAdminBtn" class="text-sm font-semibold" style="color:var(--primary-text)"><i class="ph ph-shield-check"></i> เข้าสู่ระบบผู้ดูแล</button></div>
-    <form id="gateAdmin" class="mt-4 space-y-3 hidden" autocomplete="on">
-      <div class="relative"><i class="ph ph-user in-ic"></i><input name="u" class="input pl-11" autocomplete="username" placeholder="ชื่อผู้ใช้" required></div>
-      <div class="relative"><i class="ph ph-lock-key in-ic"></i><input name="p" type="password" class="input pl-11" autocomplete="current-password" placeholder="รหัสผ่าน" required></div>
-      <button class="btn btn-soft w-full justify-center"><i class="ph-bold ph-sign-in"></i>เข้าสู่ระบบผู้ดูแล</button>
+    <form id="gateLogin" class="mt-6 space-y-3" autocomplete="on">
+      <div class="relative"><i class="ph ph-user in-ic"></i><input name="u" class="input pl-11 !h-12" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ชื่อผู้ใช้" value="${esc(localStorage.getItem('mlLate.gs.user')||'')}" required></div>
+      <div class="relative"><i class="ph ph-lock-key in-ic"></i><input name="p" type="password" class="input pl-11 pr-11 !h-12" autocomplete="current-password" placeholder="รหัสผ่าน" required><button type="button" class="eye" data-act="toggle-pw" title="แสดงรหัสผ่าน"><i class="ph ph-eye"></i></button></div>
+      ${rememberBox()}
+      <button class="btn btn-primary w-full !h-12 justify-center"><i class="ph-bold ph-sign-in text-lg"></i>เข้าสู่ระบบ</button>
+      <p class="text-xs muted text-center">ครูใช้ชื่อผู้ใช้และรหัสผ่านที่ได้รับจากผู้ดูแลระบบ</p>
     </form></div>`;
   document.body.appendChild(g);
-  $('#gateAdminBtn').onclick=()=>{$('#gateAdmin').classList.toggle('hidden');$('#gateAdmin [name=u]').focus();};
-  const enter=async(a,body,key)=>{
+  $('#gateLogin').onsubmit=async e=>{
+    e.preventDefault();const f=new FormData(e.target),u=String(f.get('u')).trim(),rm=!!f.get('rm');
     showLoader('กำลังตรวจสอบ...');
-    try{const j=await api(a,body);localStorage.setItem(key,j.token);
+    try{const j=await api('login',{u,p:f.get('p')});
+      localStorage.setItem(REMK,rm?'1':'0');if(rm)localStorage.setItem('mlLate.gs.user',u);else localStorage.removeItem('mlLate.gs.user');
+      gsKeep(j.role,j.token,rm);
       if(!await gsEnter())throw gsErr('auth');
-      g.remove();hideLoader();await startApp();toast('success',isAdmin?'เข้าสู่ระบบผู้ดูแลเรียบร้อย':'ยินดีต้อนรับ');}
-    catch(e){hideLoader();console.error(e);toast('error',loginErr(e));}
+      g.remove();hideLoader();await startApp();toast('success',isAdmin?'เข้าสู่ระบบผู้ดูแลเรียบร้อย':'เข้าสู่ระบบเรียบร้อย');}
+    catch(err){hideLoader();console.error(err);toast('error',loginErr(err));}
   };
-  $('#gateCode').onsubmit=e=>{e.preventDefault();enter('access',{code:$('#gCode').value},TKT);};
-  $('#gateAdmin').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);enter('login',{u:f.get('u'),p:f.get('p')},TKA);};
-  if(pub.hasCode)setTimeout(()=>$('#gCode')?.focus(),100);
+  setTimeout(()=>$('#gateLogin [name='+($('#gateLogin [name=u]').value?'p':'u')+']')?.focus(),100);
 }
 
 /* ---------- การ์ดตั้ง "รหัสครู" (หน้าโลโก้และข้อมูลโรงเรียน เฉพาะเวอร์ชันออนไลน์) ---------- */
-function tcCard(){return GS.on&&isAdmin?`<div class="card p-5 lg:col-span-2">${cardHead('ph-key','รหัสเข้าใช้งานสำหรับครู','ครูต้องใส่รหัสนี้ 1 ครั้งต่อเครื่อง ก่อนจะเห็นรายชื่อนักเรียนและบันทึกการมาสาย')}
+function tcCard(){return GS.on&&isAdmin?`<div class="card p-5 lg:col-span-2">${cardHead('ph-key','รหัสผ่านสำหรับครู','ครูเข้าสู่ระบบด้วยชื่อผู้ใช้ teacher และรหัสผ่านนี้ (ใช้ร่วมกันทุกคน) ครั้งเดียวต่อเครื่อง')}
   <div id="tcStatus" class="text-sm mb-3 muted">กำลังตรวจสอบ...</div>
-  <form id="tcForm" class="flex flex-wrap gap-2"><input id="tcCode" class="input flex-1 min-w-[200px]" minlength="6" maxlength="64" autocomplete="off" placeholder="ตั้งรหัสใหม่ (อย่างน้อย 6 ตัวอักษร)" required><button class="btn btn-primary"><i class="ph ph-floppy-disk text-lg"></i>บันทึกรหัสครู</button></form>
-  <p class="text-xs muted mt-2">เมื่อเปลี่ยนรหัส ทุกเครื่องที่ใช้รหัสเดิมต้องใส่รหัสใหม่ · ผู้ดูแลระบบไม่ต้องใช้รหัสนี้</p></div>`:'';}
+  <form id="tcForm" class="flex flex-wrap gap-2"><input id="tcCode" class="input flex-1 min-w-[200px]" minlength="6" maxlength="64" autocomplete="off" placeholder="รหัสผ่านใหม่ของครู (อย่างน้อย 6 ตัวอักษร)" required><button class="btn btn-primary"><i class="ph ph-floppy-disk text-lg"></i>เปลี่ยนรหัสผ่านครู</button></form>
+  <p class="text-xs muted mt-2">ชื่อผู้ใช้ของครูคือ <b>teacher</b> · เมื่อเปลี่ยนรหัสผ่าน ครูทุกเครื่องต้องเข้าสู่ระบบใหม่</p></div>`:'';}
 async function tcMount(){
   if(!GS.on||!isAdmin||!$('#tcForm'))return;
   const show=code=>{const el=$('#tcStatus');if(!el)return;el.innerHTML=code
-    ?`<span style="color:#10b981"><i class="ph-fill ph-check-circle"></i> ตั้งรหัสครูแล้ว</span> · รหัสปัจจุบัน <b id="tcNow" class="tabular-nums">••••••</b> <button type="button" class="text-xs font-semibold ml-1" style="color:var(--primary-text)" id="tcShow">แสดง</button>`
-    :'<span style="color:#f59e0b"><i class="ph-fill ph-warning"></i> ยังไม่ได้ตั้งรหัสครู — ครูจะยังเข้าใช้งานไม่ได้</span>';
+    ?`<span style="color:#10b981"><i class="ph-fill ph-check-circle"></i> ตั้งรหัสผ่านครูแล้ว</span> · ชื่อผู้ใช้ <b>teacher</b> · รหัสผ่าน <b id="tcNow" class="tabular-nums">••••••</b> <button type="button" class="text-xs font-semibold ml-1" style="color:var(--primary-text)" id="tcShow">แสดง</button>`
+    :'<span style="color:#f59e0b"><i class="ph-fill ph-warning"></i> ยังไม่ได้ตั้งรหัสผ่านครู — ครูจะยังเข้าใช้งานไม่ได้</span>';
     $('#tcShow')?.addEventListener('click',()=>{$('#tcNow').textContent=code;$('#tcShow').remove();});};
   api('getCode',{t:gsTok()}).then(j=>show(j.code)).catch(e=>{gsAuthFail(e);show('');});
   $('#tcForm').onsubmit=async e=>{e.preventDefault();const code=$('#tcCode').value.trim();if(code.length<6)return toast('warning','รหัสต้องมีอย่างน้อย 6 ตัวอักษร');
-    if(!await confirmBox('ตั้งรหัสครูใหม่?','ทุกเครื่องที่ใช้รหัสเดิมจะต้องใส่รหัสใหม่',{icon:'question',ok:'บันทึกรหัส',danger:false}))return;
-    try{await withLoading(()=>api('setCode',{t:gsTok(),code}),'กำลังบันทึก...');$('#tcCode').value='';show(code);toast('success','ตั้งรหัสครูเรียบร้อย');}
-    catch(e){console.error(e);toast('error','บันทึกรหัสไม่สำเร็จ: '+loginErr(e));}};
+    if(!await confirmBox('เปลี่ยนรหัสผ่านครู?','ครูทุกเครื่องจะต้องเข้าสู่ระบบใหม่ด้วยรหัสผ่านใหม่',{icon:'question',ok:'เปลี่ยนรหัสผ่าน',danger:false}))return;
+    try{await withLoading(()=>api('setCode',{t:gsTok(),code}),'กำลังบันทึก...');$('#tcCode').value='';show(code);toast('success','เปลี่ยนรหัสผ่านครูเรียบร้อย');}
+    catch(e){console.error(e);toast('error','บันทึกรหัสผ่านไม่สำเร็จ: '+loginErr(e));}};
 }
 
 /* ------------------------------ Seed (ฐานข้อมูลเริ่มต้น) ------------------------------ */
@@ -968,6 +967,8 @@ function renderBrand(){
 function renderAuth(){
   $('#authArea').innerHTML=isAdmin
     ?`<div class="flex items-center gap-1.5"><div class="hidden sm:flex items-center gap-2 pl-1.5 pr-3 h-10 rounded-xl hdr-chip"><span class="w-7 h-7 rounded-lg grid place-items-center text-base" style="background:linear-gradient(135deg,var(--primary),var(--secondary));color:var(--on-primary)"><i class="ph-fill ph-user-gear"></i></span><div class="leading-tight"><div class="text-[13px] font-bold">admin</div><div class="text-[11px] hdr-muted">ผู้ดูแลระบบ</div></div></div><button class="icon-btn" data-act="logout" title="ออกจากระบบ"><i class="ph ph-sign-out"></i></button></div>`
+    :GS.on&&GS.role==='teacher'
+    ?`<div class="flex items-center gap-1.5"><div class="hidden sm:flex items-center gap-2 pl-1.5 pr-3 h-10 rounded-xl hdr-chip"><span class="w-7 h-7 rounded-lg grid place-items-center text-base" style="background:linear-gradient(135deg,var(--primary),var(--secondary));color:var(--on-primary)"><i class="ph-fill ph-chalkboard-teacher"></i></span><div class="leading-tight"><div class="text-[13px] font-bold">teacher</div><div class="text-[11px] hdr-muted">ครู</div></div></div><button class="icon-btn" data-act="login" title="เข้าสู่ระบบผู้ดูแล" id="btnLogin"><i class="ph ph-shield-check"></i></button><button class="icon-btn" data-act="logout" title="ออกจากระบบ"><i class="ph ph-sign-out"></i></button></div>`
     :`<button class="icon-btn" data-act="login" title="เข้าสู่ระบบ" id="btnLogin"><i class="ph ph-sign-in"></i></button>`;
 }
 function renderMenu(){
@@ -1557,11 +1558,12 @@ function openLogin(){
     <div class="space-y-4">
       ${field('ชื่อผู้ใช้',`<div class="relative"><i class="ph ph-user in-ic"></i><input name="u" class="input pl-11" required autocomplete="username" placeholder="Username"></div>`)}
       ${field('รหัสผ่าน',`<div class="relative"><i class="ph ph-lock-key in-ic"></i><input name="p" type="password" class="input pl-11 pr-11" required autocomplete="current-password" placeholder="Password"><button type="button" class="eye" data-act="toggle-pw" title="แสดงรหัสผ่าน"><i class="ph ph-eye"></i></button></div>`)}
+      ${rememberBox()}
     </div>`,
-    onSubmit:async d=>{
+    onSubmit:async d=>{const rm=!!d.rm;localStorage.setItem(REMK,rm?'1':'0');
       if(GS.on){
         showLoader('กำลังตรวจสอบ...');
-        try{const j=await api('login',{u:d.u,p:d.p});await gsIdle();localStorage.setItem(TKA,j.token);await gsEnter();}
+        try{const j=await api('login',{u:d.u,p:d.p});await gsIdle();gsKeep(j.role,j.token,rm);await gsEnter();}
         catch(e){hideLoader();console.error(e);toast('error',loginErr(e));return false;}
         hideLoader();applyTheme();renderShell();
         Swal.fire({icon:'success',title:'เข้าสู่ระบบสำเร็จ',text:'ยินดีต้อนรับ ผู้ดูแลระบบ',timer:1600,showConfirmButton:false});
@@ -1570,7 +1572,7 @@ function openLogin(){
       const ok=!!ADMIN&&d.u.trim()===ADMIN.u&&d.p===ADMIN.p;
       await withLoading(()=>{},'กำลังตรวจสอบ...',500);
       if(!ok){toast('error','ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');return false;}
-      localStorage.setItem(AUTHK,JSON.stringify({u:ADMIN.u,at:Date.now()}));isAdmin=true;renderShell();
+      (rm?localStorage:sessionStorage).setItem(AUTHK,JSON.stringify({u:ADMIN.u,at:Date.now()}));isAdmin=true;renderShell();
       Swal.fire({icon:'success',title:'เข้าสู่ระบบสำเร็จ',text:'ยินดีต้อนรับ ผู้ดูแลระบบ',timer:1600,showConfirmButton:false});
       const go=pendingPage;pendingPage=null;if(go&&location.hash!=='#'+go)location.hash='#'+go;else navigate();
     }});
@@ -1579,9 +1581,9 @@ function openLogin(){
 }
 async function doLogout(){
   closeSheet();
-  if(!await confirmBox('ออกจากระบบ?','คุณต้องการออกจากระบบผู้ดูแลใช่หรือไม่',{icon:'question',ok:'ออกจากระบบ'}))return;
-  if(GS.on){showLoader('กำลังออกจากระบบ...');await gsIdle();localStorage.removeItem(TKA);location.reload();return;} // กลับเป็นโหมดครู (ถ้าเครื่องนี้เคยใส่รหัสครู) หรือหน้าใส่รหัส
-  await withLoading(()=>{localStorage.removeItem(AUTHK);isAdmin=false;},'กำลังออกจากระบบ...');
+  if(!await confirmBox('ออกจากระบบ?',isAdmin?'คุณต้องการออกจากระบบผู้ดูแลใช่หรือไม่':'เครื่องนี้จะต้องเข้าสู่ระบบใหม่ในครั้งถัดไป',{icon:'question',ok:'ออกจากระบบ'}))return;
+  if(GS.on){showLoader('กำลังออกจากระบบ...');await gsIdle();gsDrop(isAdmin?TKA:TKT);location.reload();return;} // ผู้ดูแลออก → กลับเป็นโหมดครู (ถ้าเครื่องนี้เข้าแบบครูไว้) หรือหน้าเข้าสู่ระบบ
+  await withLoading(()=>{localStorage.removeItem(AUTHK);sessionStorage.removeItem(AUTHK);isAdmin=false;},'กำลังออกจากระบบ...');
   renderShell();toast('success','ออกจากระบบเรียบร้อย');
   const f=findItem(current);if(f&&(f.g.admin||f.i.admin))location.hash='#dashboard';else navigate();
 }

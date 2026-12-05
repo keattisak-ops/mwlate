@@ -3,16 +3,18 @@
  *
  * ติดตั้ง (ทำครั้งเดียว):
  *   1) วางโค้ดนี้ทับทั้งหมดใน Code.gs แล้วกดบันทึก
- *   2) ใส่รหัสผ่านผู้ดูแลที่บรรทัด INITIAL_ADMIN_PASSWORD (หรือตั้งเองที่ Script properties → ADMIN_PASSWORD)
- *   3) เลือกฟังก์ชัน setup แล้วกด Run (อนุญาตสิทธิ์เข้าถึงชีต) → ระบบจะสร้างแผ่นงานและตั้งรหัสผ่านผู้ดูแลให้
+ *   2) ใส่รหัสผ่านที่บรรทัด INITIAL_ADMIN_PASSWORD และ INITIAL_TEACHER_PASSWORD
+ *   3) เลือกฟังก์ชัน setup แล้วกด Run (อนุญาตสิทธิ์เข้าถึงชีต) → ระบบจะสร้างแผ่นงานและตั้งรหัสผ่านให้
  *   4) Deploy → Manage deployments → แก้ไข (ดินสอ) → Version: New version
  *      Execute as: Me · Who has access: Anyone → Deploy   (ลิงก์ /exec เดิมใช้ต่อได้)
  *
- * สิทธิ์:  ผู้ดูแล = ชื่อผู้ใช้ admin + ADMIN_PASSWORD · ครู = "รหัสครู" ที่ผู้ดูแลตั้งในหน้าเว็บ
+ * สิทธิ์:  ผู้ดูแล = ชื่อผู้ใช้ admin + ADMIN_PASSWORD · ครู = ชื่อผู้ใช้ teacher + TEACHER_PASSWORD (ใช้ร่วมกันทุกคน)
+ *         เข้าสู่ระบบครั้งเดียว เครื่องนั้นอยู่ในระบบตลอด จนกว่าจะออกจากระบบหรือเปลี่ยนรหัสผ่าน
  *         ครูบันทึก/ยกเลิกได้เฉพาะรายการมาสายที่ตัวเองบันทึก · ข้อมูลอื่นแก้ได้เฉพาะผู้ดูแล
  */
 var SHEET_ID = 'ใส่_ID_ของ_Google_Sheet';   // ส่วนของลิงก์ชีตระหว่าง /d/ กับ /edit
 var INITIAL_ADMIN_PASSWORD = '';   // ใส่รหัสผ่านผู้ดูแลก่อนกด Run setup (หรือตั้ง Script property ADMIN_PASSWORD เอง)
+var INITIAL_TEACHER_PASSWORD = '';   // รหัสผ่านของชื่อผู้ใช้ teacher (ใส่ก่อนกด Run setup)
 var TABLES = ['terms', 'classes', 'students', 'teachers', 'lates'];
 var PARTS = ['settings'].concat(TABLES);
 var SHEETS = { settings: 'ตั้งค่า', terms: 'ภาคเรียน', classes: 'ชั้นเรียน', students: 'นักเรียน', teachers: 'ครู', lates: 'มาสาย' };
@@ -40,7 +42,8 @@ function setup() {
   PARTS.forEach(sheet_);
   secret_();
   if (INITIAL_ADMIN_PASSWORD) P_().setProperty('ADMIN_PASSWORD', String(INITIAL_ADMIN_PASSWORD));
-  Logger.log(P_().getProperty('ADMIN_PASSWORD') ? 'พร้อมใช้งาน' : 'พร้อมใช้งาน — อย่าลืมเพิ่ม Script property ชื่อ ADMIN_PASSWORD');
+  if (INITIAL_TEACHER_PASSWORD) P_().setProperty('TEACHER_PASSWORD', String(INITIAL_TEACHER_PASSWORD));
+  Logger.log(adminPw_() && teacherPw_() ? 'พร้อมใช้งาน' : 'พร้อมใช้งาน — อย่าลืมตั้งรหัสผ่าน ADMIN_PASSWORD และ TEACHER_PASSWORD');
 }
 
 var API_ = {
@@ -48,21 +51,20 @@ var API_ = {
   public: function () {
     var st = readSettings_(), brand = {};
     BRAND_KEYS.forEach(function (k) { if (st[k] !== undefined) brand[k] = st[k]; });
-    return { brand: brand, hasCode: !!P_().getProperty('TEACHER_CODE') };
+    return { brand: brand, hasCode: !!teacherPw_() };
   },
-  access: function (q) {
-    guard_();
-    var code = P_().getProperty('TEACHER_CODE');
-    if (!code) throw err_('no_code');
-    if (String(q.code || '').trim() !== code) { failed_(); throw err_('bad_code'); }
-    return { token: issue_('teacher', Utilities.getUuid()), role: 'teacher' };
-  },
+  // เข้าสู่ระบบ: admin → ผู้ดูแล · teacher → ครู (โทเค็นไม่หมดอายุ จนกว่าจะเปลี่ยนรหัสผ่าน)
   login: function (q) {
     guard_();
-    var pw = P_().getProperty('ADMIN_PASSWORD');
-    if (!pw) throw err_('no_admin');
-    if (String(q.u || '').trim().toLowerCase() !== 'admin' || String(q.p || '') !== pw) { failed_(); throw err_('bad_login'); }
-    return { token: issue_('admin', 'admin'), role: 'admin' };
+    var u = String(q.u || '').trim().toLowerCase(), p = String(q.p || '');
+    if (u === 'admin') {
+      if (!adminPw_()) throw err_('no_admin');
+      if (p === adminPw_()) return { token: issue_('admin', 'admin'), role: 'admin' };
+    } else if (u === 'teacher') {
+      if (!teacherPw_()) throw err_('no_code');
+      if (p === teacherPw_()) return { token: issue_('teacher', Utilities.getUuid()), role: 'teacher' };
+    }
+    failed_(); throw err_('bad_login');
   },
   revs: function (q) { auth_(q.t); return { revs: revs_() }; },
   load: function (q) {
@@ -76,12 +78,13 @@ var API_ = {
     var who = auth_(q.t);
     return locked_(function () { return save_(who, q.ch || {}); });
   },
-  getCode: function (q) { auth_(q.t, 'admin'); return { code: P_().getProperty('TEACHER_CODE') || '' }; },
+  // รหัสผ่านของชื่อผู้ใช้ teacher (ผู้ดูแลดู/เปลี่ยนได้จากหน้าเว็บ) — เปลี่ยนแล้วครูทุกเครื่องต้องเข้าสู่ระบบใหม่
+  getCode: function (q) { auth_(q.t, 'admin'); return { code: teacherPw_() }; },
   setCode: function (q) {
     auth_(q.t, 'admin');
     var c = String(q.code || '').trim();
     if (c.length < 6) throw err_('short_code');
-    P_().setProperties({ TEACHER_CODE: c, CODE_VER: String(Date.now()) });  // เปลี่ยนรหัส → เครื่องที่ใช้รหัสเดิมต้องใส่ใหม่
+    P_().setProperty('TEACHER_PASSWORD', c);
     return {};
   }
 };
@@ -96,10 +99,12 @@ function secret_() {
   return s;
 }
 function sign_(s) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(s, secret_())).replace(/=+$/, ''); }
-function adminVer_() { return sign_('pw:' + (P_().getProperty('ADMIN_PASSWORD') || '')).slice(0, 12); } // เปลี่ยนรหัสผ่าน → โทเค็นเดิมใช้ไม่ได้
-function codeVer_() { return P_().getProperty('CODE_VER') || '0'; }
+function adminPw_() { return P_().getProperty('ADMIN_PASSWORD') || INITIAL_ADMIN_PASSWORD || ''; }
+function teacherPw_() { return P_().getProperty('TEACHER_PASSWORD') || INITIAL_TEACHER_PASSWORD || ''; }
+function adminVer_() { return sign_('pw:' + adminPw_()).slice(0, 12); }   // เปลี่ยนรหัสผ่าน → โทเค็นเดิมใช้ไม่ได้ // เปลี่ยนรหัสผ่าน → โทเค็นเดิมใช้ไม่ได้
+function codeVer_() { return sign_('tpw:' + teacherPw_()).slice(0, 12); }
 function issue_(role, dev) {
-  var exp = Date.now() + (role === 'admin' ? 180 : 400) * 864e5;
+  var exp = Date.now() + 100 * 365 * 864e5;   // อยู่ในระบบตลอด (จนกว่าจะออกจากระบบ/เปลี่ยนรหัสผ่าน)
   var body = [role, dev, exp, role === 'admin' ? adminVer_() : codeVer_()].join('.');
   return body + '.' + sign_(body);
 }
@@ -107,7 +112,7 @@ function auth_(t, need) {
   var p = String(t || '').split('.');
   if (p.length !== 5 || sign_(p.slice(0, 4).join('.')) !== p[4] || +p[2] < Date.now()) throw err_('auth');
   if (p[0] === 'admin') { if (p[3] !== adminVer_()) throw err_('auth'); }
-  else if (p[0] === 'teacher') { if (!P_().getProperty('TEACHER_CODE') || p[3] !== codeVer_()) throw err_('auth'); }
+  else if (p[0] === 'teacher') { if (!teacherPw_() || p[3] !== codeVer_()) throw err_('auth'); }
   else throw err_('auth');
   if (need === 'admin' && p[0] !== 'admin') throw err_('forbidden');
   return { role: p[0], dev: p[1] };
