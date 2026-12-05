@@ -29,6 +29,7 @@ function doPost(e) {
   var res;
   try {
     var q = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    initPasswords_(false);
     var fn = API_[q.a];
     if (!fn) throw err_('bad_action');
     res = fn(q) || {};
@@ -41,8 +42,7 @@ function doPost(e) {
 function setup() {
   PARTS.forEach(sheet_);
   secret_();
-  if (INITIAL_ADMIN_PASSWORD) P_().setProperty('ADMIN_PASSWORD', String(INITIAL_ADMIN_PASSWORD));
-  if (INITIAL_TEACHER_PASSWORD) P_().setProperty('TEACHER_PASSWORD', String(INITIAL_TEACHER_PASSWORD));
+  initPasswords_(true);
   Logger.log(adminPw_() && teacherPw_() ? 'พร้อมใช้งาน' : 'พร้อมใช้งาน — อย่าลืมตั้งรหัสผ่าน ADMIN_PASSWORD และ TEACHER_PASSWORD');
 }
 
@@ -99,6 +99,14 @@ function secret_() {
   return s;
 }
 function sign_(s) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(s, secret_())).replace(/=+$/, ''); }
+// ใช้รหัสผ่านจาก INITIAL_* เมื่อค่าในโค้ดเปลี่ยน (ครั้งเดียว) — หลังจากนั้นผู้ดูแลเปลี่ยนรหัสผ่านครูจากหน้าเว็บได้ตามปกติ
+function initPasswords_(force) {
+  var p = P_(), sig = sign_('init:' + INITIAL_ADMIN_PASSWORD + '|' + INITIAL_TEACHER_PASSWORD);
+  if (!force && p.getProperty('INIT_SIG') === sig) return;
+  if (INITIAL_ADMIN_PASSWORD) p.setProperty('ADMIN_PASSWORD', String(INITIAL_ADMIN_PASSWORD));
+  if (INITIAL_TEACHER_PASSWORD) p.setProperty('TEACHER_PASSWORD', String(INITIAL_TEACHER_PASSWORD));
+  p.setProperty('INIT_SIG', sig);
+}
 function adminPw_() { return P_().getProperty('ADMIN_PASSWORD') || INITIAL_ADMIN_PASSWORD || ''; }
 function teacherPw_() { return P_().getProperty('TEACHER_PASSWORD') || INITIAL_TEACHER_PASSWORD || ''; }
 function adminVer_() { return sign_('pw:' + adminPw_()).slice(0, 12); }   // เปลี่ยนรหัสผ่าน → โทเค็นเดิมใช้ไม่ได้ // เปลี่ยนรหัสผ่าน → โทเค็นเดิมใช้ไม่ได้
