@@ -3,8 +3,8 @@
  *
  * ติดตั้ง (ทำครั้งเดียว):
  *   1) วางโค้ดนี้ทับทั้งหมดใน Code.gs แล้วกดบันทึก
- *   2) ตั้งค่าโปรเจกต์ (รูปเฟือง) → Script properties → เพิ่ม  ADMIN_PASSWORD = รหัสผ่านผู้ดูแลที่ต้องการ
- *   3) เลือกฟังก์ชัน setup แล้วกด Run (อนุญาตสิทธิ์เข้าถึงชีต) → ระบบจะสร้างแผ่นงานให้
+ *   2) ใส่รหัสผ่านผู้ดูแลที่บรรทัด INITIAL_ADMIN_PASSWORD (หรือตั้งเองที่ Script properties → ADMIN_PASSWORD)
+ *   3) เลือกฟังก์ชัน setup แล้วกด Run (อนุญาตสิทธิ์เข้าถึงชีต) → ระบบจะสร้างแผ่นงานและตั้งรหัสผ่านผู้ดูแลให้
  *   4) Deploy → Manage deployments → แก้ไข (ดินสอ) → Version: New version
  *      Execute as: Me · Who has access: Anyone → Deploy   (ลิงก์ /exec เดิมใช้ต่อได้)
  *
@@ -12,6 +12,7 @@
  *         ครูบันทึก/ยกเลิกได้เฉพาะรายการมาสายที่ตัวเองบันทึก · ข้อมูลอื่นแก้ได้เฉพาะผู้ดูแล
  */
 var SHEET_ID = 'ใส่_ID_ของ_Google_Sheet';   // ส่วนของลิงก์ชีตระหว่าง /d/ กับ /edit
+var INITIAL_ADMIN_PASSWORD = '';   // ใส่รหัสผ่านผู้ดูแลก่อนกด Run setup (หรือตั้ง Script property ADMIN_PASSWORD เอง)
 var TABLES = ['terms', 'classes', 'students', 'teachers', 'lates'];
 var PARTS = ['settings'].concat(TABLES);
 var SHEETS = { settings: 'ตั้งค่า', terms: 'ภาคเรียน', classes: 'ชั้นเรียน', students: 'นักเรียน', teachers: 'ครู', lates: 'มาสาย' };
@@ -38,6 +39,7 @@ function doPost(e) {
 function setup() {
   PARTS.forEach(sheet_);
   secret_();
+  if (INITIAL_ADMIN_PASSWORD) P_().setProperty('ADMIN_PASSWORD', String(INITIAL_ADMIN_PASSWORD));
   Logger.log(P_().getProperty('ADMIN_PASSWORD') ? 'พร้อมใช้งาน' : 'พร้อมใช้งาน — อย่าลืมเพิ่ม Script property ชื่อ ADMIN_PASSWORD');
 }
 
