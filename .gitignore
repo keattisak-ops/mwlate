@@ -1,0 +1,8 @@
+# ห้ามนำข้อมูลนักเรียน/ครู หรือไฟล์สำรองข้อมูลขึ้น GitHub (repo นี้เป็นสาธารณะ)
+*.json
+!vercel.json
+!apps-script/appsscript.json
+*.csv
+*.xlsx
+.vercel
+.env*
