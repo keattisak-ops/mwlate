@@ -292,6 +292,9 @@
   .swal2-title{color:var(--text)!important;font-size:1.35rem!important}
   .swal2-html-container{color:var(--muted)!important;font-size:1rem!important}
   .swal2-container.swal2-backdrop-show{background:rgb(2 6 23/.55)!important;backdrop-filter:blur(4px)}
+  /* ป้ายแจ้งเตือนเล็ก (toast) ไม่ต้องทำให้จอมืด/เบลอ และไม่บังการกดหน้าจอ */
+  .swal2-container.swal2-top-end,.swal2-container:has(>.swal2-toast){background:transparent!important;backdrop-filter:none!important;pointer-events:none}
+  .swal2-container .swal2-toast{pointer-events:auto}
   .swal2-styled{border-radius:12px!important;font-family:inherit!important;font-weight:600!important;padding:.65em 1.5em!important}
   .swal2-timer-progress-bar{background:var(--primary)!important}
   .swal2-icon.swal2-success [class^=swal2-success-circular-line],.swal2-icon.swal2-success .swal2-success-fix{background-color:var(--surface)!important}
