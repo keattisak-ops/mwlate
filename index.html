@@ -174,6 +174,7 @@
   .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;min-width:680px}
   .tbl.compact{min-width:480px}
   .tbl thead th{position:sticky;top:0;background:var(--th-bg);color:var(--muted);font-weight:700;text-align:left;padding:12px 14px;font-size:13px;white-space:nowrap;border-bottom:1px solid var(--border);z-index:1}
+  .tbl tr.row-sel td{background:color-mix(in srgb,var(--primary) 10%,transparent)}
   .tbl td{padding:11px 14px;border-bottom:1px solid var(--border);white-space:nowrap;vertical-align:middle}
   .tbl tbody tr{transition:background .15s}
   .tbl tbody tr:hover td{background:var(--hover)}
@@ -458,7 +459,7 @@ let DB=null, _ver=0, _mapsVer=-1, _maps=null;
 let UI=Object.assign({dark:matchMedia('(prefers-color-scheme: dark)').matches,collapsed:false,tourHidden:false,groups:{},lastTeacher:''},safeJSON(localStorage.getItem(UIK))||{});
 let isAdmin=!!(localStorage.getItem(AUTHK)||sessionStorage.getItem(AUTHK));
 let current='dashboard', navToken=0, charts=[], observers=[], pendingPage=null, pendingTour=false;
-const S={dash:null,lv:'',rd:{date:today(),level:'',room:'',q:''},sd:today(),sw:today(),sm:today().slice(0,7),stu:{cls:'',q:''},
+const S={dash:null,lv:'',rd:{date:today(),level:'',room:'',q:''},rdSel:new Set(),sd:today(),sw:today(),sm:today().slice(0,7),stu:{cls:'',q:''},
   rec:{date:today(),time:nowHM(),auto:true,reason:'',teacher:'',note:'',tab:'search',cls:'',q:''}};
 function safeJSON(s){try{return JSON.parse(s)}catch(e){return null}}
 const saveUI=()=>localStorage.setItem(UIK,JSON.stringify(UI));
@@ -1255,18 +1256,41 @@ html(){const r=S.rd;return `${printHead('รายงานนักเรีย
   </div></div>
   <div class="card p-5">
     <div class="flex flex-wrap items-center gap-2 mb-4"><div class="ch-ic"><i class="ph-duotone ph-list-checks"></i></div><div><div class="font-bold text-lg leading-tight">รายชื่อนักเรียนมาสาย</div><div class="text-xs muted">${thDateLong(r.date)}</div></div><span class="badge ml-auto" style="--c:var(--g-record)" id="rdCount">0 คน</span></div>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>ระดับชั้น</th><th>ห้อง</th><th>เลขที่</th><th>ชื่อ-สกุล</th><th>เวลาเข้าโรงเรียน</th><th>สาย</th><th>สาเหตุ</th><th>ผู้บันทึก</th>${isAdmin?'<th class="text-right no-print">จัดการ</th>':''}</tr></thead><tbody id="rdBody"></tbody></table></div>
+    ${isAdmin?`<div id="rdBulk" class="no-print flex flex-wrap items-center gap-2 mb-3 p-2.5 rounded-2xl" style="background:var(--hover)">
+      <label class="flex items-center gap-2 text-sm font-semibold cursor-pointer select-none pl-1"><input type="checkbox" class="chk" id="rdAll2" aria-label="เลือกทั้งหมด"><span id="rdSelTxt">เลือกทั้งหมด</span></label>
+      <div class="ml-auto flex flex-wrap gap-2">
+        <button class="btn btn-ghost btn-sm hidden" data-act="rd-clear-sel" id="rdClearSel"><i class="ph ph-x"></i>ยกเลิกการเลือก</button>
+        <button class="btn btn-danger btn-sm" data-act="rd-del-sel" id="rdDelSel" disabled><i class="ph ph-trash"></i>ลบที่เลือก</button>
+        <button class="btn btn-ghost btn-sm" data-act="rd-del-all" id="rdDelAll" style="color:#ef4444"><i class="ph ph-trash-simple"></i>ลบทั้งหมด</button>
+      </div></div>`:''}
+    <div class="tbl-wrap"><table class="tbl"><thead><tr>${isAdmin?'<th class="no-print !pr-0 w-10"><input type="checkbox" class="chk" id="rdAll" title="เลือกทั้งหมด"></th>':''}<th>#</th><th>ระดับชั้น</th><th>ห้อง</th><th>เลขที่</th><th>ชื่อ-สกุล</th><th>เวลาเข้าโรงเรียน</th><th>สาย</th><th>สาเหตุ</th><th>ผู้บันทึก</th>${isAdmin?'<th class="text-right no-print">จัดการ</th>':''}</tr></thead><tbody id="rdBody"></tbody></table></div>
   </div>`;},
 mount(){
   bindDateNav('rdDate','day',v=>{S.rd.date=v;refresh(true);});
   $('#rdLevel').onchange=e=>{S.rd.level=e.target.value;S.rd.room='';$('#rdRoom').innerHTML=roomOpts(S.rd.level,'');this.fill();};
   $('#rdRoom').onchange=e=>{S.rd.room=e.target.value;this.fill();};
   $('#rdQ').oninput=e=>{S.rd.q=e.target.value;this.fill();};
+  if(isAdmin){
+    $('#rdBody').addEventListener('change',e=>{const c=e.target.closest('.rd-chk');if(!c)return;c.checked?S.rdSel.add(c.dataset.id):S.rdSel.delete(c.dataset.id);c.closest('tr').classList.toggle('row-sel',c.checked);this.selUI();});
+    const all=e=>{const ids=this.rows().map(x=>x.id);if(e.target.checked)ids.forEach(id=>S.rdSel.add(id));else S.rdSel.clear();
+      $$('#rdBody .rd-chk').forEach(c=>{c.checked=S.rdSel.has(c.dataset.id);c.closest('tr').classList.toggle('row-sel',c.checked);});this.selUI();};
+    $('#rdAll').onchange=all;$('#rdAll2').onchange=all;
+  }
   this.fill();
+},
+// แถบเลือกหลายรายการ: แสดงจำนวนที่เลือก และสถานะ "เลือกทั้งหมด" (นับทุกหน้า ตามตัวกรองปัจจุบัน)
+selUI(){if(!isAdmin||!$('#rdBulk'))return;
+  const ids=this.rows().map(x=>x.id),n=ids.filter(id=>S.rdSel.has(id)).length,all=ids.length>0&&n===ids.length;
+  for(const el of [$('#rdAll'),$('#rdAll2')]){el.checked=all;el.indeterminate=n>0&&!all;el.disabled=!ids.length;}
+  $('#rdSelTxt').textContent=n?`เลือกแล้ว ${n} จาก ${ids.length} รายการ`:`เลือกทั้งหมด (${ids.length} รายการ)`;
+  $('#rdDelSel').disabled=!n;$('#rdDelSel').innerHTML=`<i class="ph ph-trash"></i>ลบที่เลือก${n?` (${n})`:''}`;
+  $('#rdClearSel').classList.toggle('hidden',!n);$('#rdDelAll').disabled=!ids.length;
 },
 rows(){const r=S.rd,q=r.q.trim().toLowerCase();return DB.lates.filter(l=>l.date===r.date).map(enrich).filter(x=>x.s&&x.c&&(!r.level||x.c.level===r.level)&&(!r.room||x.c.room===r.room)&&(!q||(stuName(x.s)+' '+x.s.no+' '+(x.s.code||'')).toLowerCase().includes(q))).sort(sortLate);},
 fill(){const rows=this.rows();$('#rdCount').textContent=rows.length+' คน';
-  lazyRows($('#rdBody'),rows,(x,i)=>`<tr><td class="muted">${i+1}</td><td><span class="badge" style="--c:var(--g-report)">${esc(x.c.level)}</span></td><td>${esc(x.c.room)}</td><td class="tabular-nums">${x.s.no}</td><td><div class="flex items-center gap-2.5">${avatar(x.s,'!w-8 !h-8 !text-sm !rounded-lg')}${stuLink(x.s)}</div></td><td class="font-semibold tabular-nums"><i class="ph ph-clock muted"></i> ${x.time} น.</td><td>${lateBadge(x.time)}</td><td>${esc(x.reason||'-')}${x.note?`<div class="text-xs muted">${esc(x.note)}</div>`:''}</td><td class="muted">${esc(tName(x.t))}</td>${isAdmin?`<td class="text-right no-print">${actBtns('late',x.id)}</td>`:''}</tr>`,isAdmin?10:9,JSON.stringify(S.rd));},
+  const ids=new Set(rows.map(x=>x.id));for(const id of [...S.rdSel])if(!ids.has(id))S.rdSel.delete(id); // เลือกได้เฉพาะรายการที่แสดงอยู่
+  lazyRows($('#rdBody'),rows,(x,i)=>`<tr class="${S.rdSel.has(x.id)?'row-sel':''}">${isAdmin?`<td class="no-print !pr-0"><input type="checkbox" class="chk rd-chk" data-id="${x.id}" ${S.rdSel.has(x.id)?'checked':''} aria-label="เลือก ${esc(stuName(x.s))}"></td>`:''}<td class="muted">${i+1}</td><td><span class="badge" style="--c:var(--g-report)">${esc(x.c.level)}</span></td><td>${esc(x.c.room)}</td><td class="tabular-nums">${x.s.no}</td><td><div class="flex items-center gap-2.5">${avatar(x.s,'!w-8 !h-8 !text-sm !rounded-lg')}${stuLink(x.s)}</div></td><td class="font-semibold tabular-nums"><i class="ph ph-clock muted"></i> ${x.time} น.</td><td>${lateBadge(x.time)}</td><td>${esc(x.reason||'-')}${x.note?`<div class="text-xs muted">${esc(x.note)}</div>`:''}</td><td class="muted">${esc(tName(x.t))}</td>${isAdmin?`<td class="text-right no-print">${actBtns('late',x.id)}</td>`:''}</tr>`,isAdmin?11:9,JSON.stringify(S.rd));
+  this.selUI();},
 update(){this.fill();}
 };
 
@@ -1619,6 +1643,17 @@ async function delLate(id){
   if(!await confirmBox('ลบรายการนี้?',`<b>${esc(stuName(x.s))}</b><br>${thDate(l.date)} เวลา ${l.time} น.<br><span class="text-sm">ไม่สามารถกู้คืนได้</span>`,{ok:'ลบรายการ'}))return;
   await withLoading(()=>{DB.lates=DB.lates.filter(z=>z.id!==id);saveDB();},'กำลังลบข้อมูล...');toast('success','ลบรายการเรียบร้อย');afterChange();
 }
+// ลบบันทึกมาสายหลายรายการพร้อมกัน (ผู้ดูแล)
+async function delLates(ids,title){
+  if(!isAdmin)return;
+  const set=new Set(ids),L=DB.lates.filter(l=>set.has(l.id));if(!L.length)return toast('info','ยังไม่ได้เลือกรายการ');
+  const days=[...new Set(L.map(l=>l.date))].sort(),f=S.rd;
+  const scope=[f.level&&('ระดับชั้น '+f.level),f.room&&('ห้อง '+f.room),f.q.trim()&&('คำค้น “'+f.q.trim()+'”')].filter(Boolean).join(' · ');
+  const names=L.slice(0,5).map(l=>esc(stuName(enrich(l).s))).join(', ')+(L.length>5?` และอีก ${L.length-5} คน`:'');
+  if(!await confirmBox(title,`จะลบบันทึกมาสาย <b>${L.length} รายการ</b> ของ${days.length===1?thDateLong(days[0]):days.length+' วัน'}${scope?`<br><span class="text-sm">(${scope})</span>`:''}<br><span class="text-sm muted">${names}</span><br><b class="text-sm">ไม่สามารถกู้คืนได้</b>`,{ok:`ลบ ${L.length} รายการ`}))return;
+  await withLoading(()=>{DB.lates=DB.lates.filter(l=>!set.has(l.id));saveDB();},'กำลังลบข้อมูล...');
+  ids.forEach(id=>S.rdSel.delete(id));toast('success',`ลบ ${L.length} รายการเรียบร้อย`);afterChange();
+}
 function nextNo(cid){return Math.max(0,...stuOf(cid).map(x=>+x.no||0))+1;}
 function stuForm(id){
   if(!DB.classes.length)return alertBox('info','ยังไม่มีชั้นเรียน','กรุณาเพิ่มชั้นเรียนก่อนเพิ่มนักเรียน').then(()=>{location.hash='#classes';});
@@ -1778,6 +1813,9 @@ const ACT={
   'add-cls':()=>clsForm(),'edit-cls':id=>clsForm(id),'del-cls':id=>delCls(id),
   'add-term':()=>termForm(),'edit-term':id=>termForm(id),'del-term':id=>delTerm(id),
   'active-term':async id=>{await withLoading(()=>{DB.terms.forEach(t=>t.active=t.id===id);saveDB();});S.dash=null;toast('success','ตั้งเป็นภาคเรียนปัจจุบันแล้ว');afterChange();},
+  'rd-clear-sel':()=>{S.rdSel.clear();PAGES['rep-daily'].fill();},
+  'rd-del-sel':()=>delLates([...S.rdSel],'ลบรายการที่เลือก?'),
+  'rd-del-all':()=>delLates(PAGES['rep-daily'].rows().map(x=>x.id),'ลบทั้งหมดที่แสดงอยู่?'),
   'csv-rd':async()=>{const rows=PAGES['rep-daily'].rows();await withLoading(()=>downloadCSV(`รายงานมาสาย_${S.rd.date}.csv`,lateCsvRows(rows)),'กำลังส่งออกไฟล์...');toast('success','ส่งออกไฟล์ CSV เรียบร้อย');},
   'csv-sm':async()=>{const p=PAGES['sum-monthly'];await withLoading(()=>downloadCSV(`สรุปมาสาย_${S.sm}.csv`,[['อันดับ','ชั้น/ห้อง','เลขที่','ชื่อ-สกุล','จำนวนครั้ง','รวมนาที','ล่าสุด'],...p.rank.map((x,i)=>[i+1,clsLabel(x.c),x.s.no,stuName(x.s),x.n,x.mins,x.last])]),'กำลังส่งออกไฟล์...');toast('success','ส่งออกไฟล์ CSV เรียบร้อย');},
   'csv-stu':async()=>{const rows=PAGES.students.rows();await withLoading(()=>downloadCSV('รายชื่อนักเรียน.csv',[['ระดับชั้น','ห้อง','เลขที่','คำนำหน้า','ชื่อ','นามสกุล','รหัส'],...rows.map(x=>[x.c?.level,x.c?.room,x.s.no,x.s.prefix,x.s.first,x.s.last,x.s.code])]),'กำลังส่งออกไฟล์...');toast('success','ส่งออกไฟล์ CSV เรียบร้อย');},
