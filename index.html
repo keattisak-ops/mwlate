@@ -167,7 +167,17 @@
   .rec-cta .go{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-size:26px;flex-shrink:0;background:rgb(255 255 255/.95);color:var(--g-record-tx)}
   @keyframes ctaPulse{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.18);opacity:0}}
   @media (max-width:640px){.rec-cta{padding:18px;gap:14px}.rec-cta .ico{width:58px;height:58px;font-size:32px;border-radius:18px}.rec-cta .go{width:42px;height:42px;font-size:21px}}
-  @media (prefers-reduced-motion:reduce){.rec-cta .ico::before{animation:none}}
+  /* ปุ่มใหญ่ "บันทึกการลา" (สีกลุ่มการลา) มีแสงเรืองและแสงวาบ */
+  .leave-cta{--cta:var(--g-leave);background:linear-gradient(120deg,color-mix(in srgb,var(--g-leave) 82%,#000),color-mix(in srgb,var(--g-leave) 62%,#db2777))}
+  .leave-cta .go{color:var(--g-leave-tx)}
+  .leave-cta:focus-visible{outline-color:var(--g-leave)}
+  .cta-glow{animation:ctaGlow 2.4s ease-in-out infinite}
+  @keyframes ctaGlow{0%,100%{box-shadow:0 18px 40px -20px var(--cta),0 0 0 0 color-mix(in srgb,var(--cta) 40%,transparent)}50%{box-shadow:0 22px 50px -16px var(--cta),0 0 30px 6px color-mix(in srgb,var(--cta) 60%,transparent)}}
+  .cta-shine{position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,rgb(255 255 255/.3) 50%,transparent 65%);transform:translateX(-120%);animation:ctaShine 3.4s ease-in-out infinite}
+  @keyframes ctaShine{0%,55%{transform:translateX(-120%)}100%{transform:translateX(120%)}}
+  .cta-row .rec-cta{height:100%}
+  @media (min-width:768px){.cta-row .rec-cta .t1{font-size:1.65rem}}
+  @media (prefers-reduced-motion:reduce){.rec-cta .ico::before,.cta-glow,.cta-shine{animation:none}.cta-shine{display:none}}
 
   /* ---------- Table ---------- */
   .tbl-wrap{overflow-x:auto;border-radius:calc(var(--radius) - 6px);border:1px solid var(--border);-webkit-overflow-scrolling:touch}
@@ -282,8 +292,9 @@
   @keyframes gradMove{0%{background-position:0% 50%}100%{background-position:300% 50%}}
   .tour-orb{position:relative;width:50px;height:50px;border-radius:16px;display:grid;place-items:center;font-size:26px;color:var(--on-primary);background:linear-gradient(135deg,var(--primary),var(--secondary));flex-shrink:0;box-shadow:0 10px 24px -8px var(--primary)}
   .tour-orb::before{content:'';position:absolute;inset:-4px;border-radius:19px;background:conic-gradient(from 0deg,var(--primary),var(--secondary),var(--g-record),var(--primary));z-index:-1;animation:spin 3s linear infinite;filter:blur(6px);opacity:.7}
-  .tour-x{position:absolute;right:12px;top:12px;width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:var(--muted)}
-  .tour-x:hover{background:var(--hover);color:var(--text)}
+  .tour-x{position:absolute;right:10px;top:10px;width:42px;height:42px;border-radius:14px;display:grid;place-items:center;font-size:22px;color:var(--text);background:var(--hover);border:1px solid var(--border);z-index:2}
+  .tour-x:hover{background:#ef4444;border-color:#ef4444;color:#fff}
+  .tour-block{cursor:pointer}
   .tour-dots{display:flex;gap:5px;margin-top:14px}
   .tour-dots span{height:6px;flex:1;border-radius:9px;background:var(--border);transition:.3s}
   .tour-dots span.past{background:color-mix(in srgb,var(--primary) 45%,var(--border))}
@@ -1129,7 +1140,6 @@ html(){
         <div class="flex flex-wrap gap-2 mt-4">
           <button class="btn hero-btn" data-act="tour"><i class="ph ph-play-circle text-lg"></i>ดูวิธีใช้งาน</button>
           <button class="btn hero-btn" data-act="go" data-id="rep-daily"><i class="ph ph-file-text text-lg"></i>รายงานวันนี้</button>
-          <button class="btn hero-btn" data-act="go" data-id="leave-record"><i class="ph ph-first-aid-kit text-lg"></i>บันทึกการลา</button>
         </div>
       </div>
       <div class="hero-clock p-5 md:w-64 text-center">
@@ -1141,14 +1151,17 @@ html(){
       </div>
     </div>
   </section>
-  <button type="button" id="recCta" class="rec-cta mb-5 order-first md:order-none" data-act="go" data-id="record">
+  <div class="cta-row grid md:grid-cols-2 gap-4 mb-5 order-first md:order-none">
+  <button type="button" id="recCta" class="rec-cta" data-act="go" data-id="record">
     <span class="ico"><i class="ph-fill ph-alarm"></i></span>
     <span class="flex-1 min-w-0 relative">
-      <span class="block text-xl md:text-3xl font-extrabold leading-tight">บันทึกนักเรียนมาสาย</span>
+      <span class="t1 block text-xl md:text-3xl font-extrabold leading-tight">บันทึกนักเรียนมาสาย</span>
       <span class="block text-sm md:text-base opacity-90 mt-1">กดที่นี่เพื่อค้นหาชื่อนักเรียน หรือเลือกห้อง แล้วบันทึกเวลามาสาย · วันนี้บันทึกแล้ว <b>${tCount}</b> คน</span>
     </span>
     <span class="go relative"><i class="ph-bold ph-arrow-right"></i></span>
   </button>
+  ${leaveCta('leaveCta',DB.leaves.filter(l=>l.date===td).length)}
+  </div>
   </div>
   <div class="md:hidden card p-5 mb-5" id="dashApps"><div class="flex items-center justify-between mb-4"><div class="font-bold">เมนูทางลัด</div><span class="badge" style="--c:var(--primary)"><i class="ph-fill ph-squares-four"></i>${appList().length} เมนู</span></div>${appGrid()}</div>
   <div class="flex flex-wrap items-center gap-3 mb-4">
@@ -1443,6 +1456,12 @@ mount(){bindDateNav('smMonth','month',v=>{S.sm=v;refresh(true);});bindLv('smLv')
 const LEAVE_TYPES={sick:{label:'ลาป่วย',short:'ป่วย',icon:'ph-first-aid-kit',c:'#ef4444'},personal:{label:'ลากิจ',short:'กิจ',icon:'ph-briefcase',c:'#0ea5e9'}};
 const LEAVE_HINTS={sick:['ไข้หวัด / มีไข้','ปวดท้อง','ปวดศีรษะ','ไปพบแพทย์ / โรงพยาบาล','ท้องเสีย','อุบัติเหตุ / บาดเจ็บ'],personal:['ธุระครอบครัว','ไปต่างจังหวัด','งานบุญ / งานศพ','ติดต่อราชการ','ช่วยงานผู้ปกครอง','กิจกรรม / แข่งขันภายนอก']};
 const LEAVE_WATCH=3,LEAVE_MAX_DAYS=31;
+// ปุ่มใหญ่ "บันทึกการลา" (หน้าแรก / ภาพรวมการลา)
+const leaveCta=(id,n)=>`<button type="button" id="${id}" class="rec-cta leave-cta cta-glow" data-act="go" data-id="leave-record"><span class="cta-shine"></span>
+    <span class="ico"><i class="ph-fill ph-first-aid-kit"></i></span>
+    <span class="flex-1 min-w-0 relative"><span class="t1 block text-xl md:text-3xl font-extrabold leading-tight">บันทึกการลา</span>
+      <span class="block text-sm md:text-base opacity-90 mt-1">ลาป่วย · ลากิจ พร้อมระบุเหตุผล · วันนี้ลาแล้ว <b>${n}</b> คน</span></span>
+    <span class="go relative"><i class="ph-bold ph-arrow-right"></i></span></button>`;
 const ltOf=t=>LEAVE_TYPES[t]||LEAVE_TYPES.personal;
 const ltBadge=t=>{const x=ltOf(t);return `<span class="badge" style="--c:${x.c}"><i class="ph-fill ${x.icon}"></i>${x.label}</span>`;};
 const leavesIn=(a,b)=>DB.leaves.filter(l=>l.date>=a&&l.date<=b);
@@ -1476,8 +1495,8 @@ html(){
   this.d={R,L,endD:minStr(R.end,td)};
   const pc=n=>L.length?(n/L.length*100).toFixed(0):0;
   return `
+  <div class="mb-5">${leaveCta('leaveCtaDash',T.length)}</div>
   <div class="card p-4 mb-5 flex flex-wrap items-center gap-3">
-    <button class="btn btn-primary" data-act="go" data-id="leave-record"><i class="ph-bold ph-note-pencil text-lg"></i>บันทึกการลา</button>
     <button class="btn btn-soft" data-act="go" data-id="leave-daily"><i class="ph ph-list-checks text-lg"></i>รายงานรายวัน</button>
     <div class="sm:ml-auto flex items-center gap-2 w-full sm:w-auto"><span class="ch-ic !w-10 !h-10"><i class="ph-duotone ph-calendar-check"></i></span><select id="lvdFilter" class="input !h-10 sm:w-72">${termOptions(S.lvd)}</select></div>
   </div>
@@ -2269,6 +2288,7 @@ addEventListener('resize',()=>{if(tour)placeTour();});
 /* ============================== Tour (คู่มือแนะนำการใช้งาน) ============================== */
 const TOUR=[
   {icon:'ph-hand-waving',title:'ยินดีต้อนรับ!',text:'ระบบบันทึกการมาโรงเรียนสาย ช่วยให้คุณครู<b>บันทึก ติดตาม และสรุปรายงาน</b>นักเรียนที่มาสายได้ง่ายและรวดเร็ว ใช้งานได้ทั้งคอมพิวเตอร์และมือถือ<br>มาทำความรู้จักระบบกันภายใน 1 นาที ✨'},
+  {sel:'#leaveCta',icon:'ph-first-aid-kit',title:'ปุ่มบันทึกการลา',text:'บันทึก<b>ลาป่วย / ลากิจ</b> พร้อมเหตุผล ลาหลายวันได้ในครั้งเดียว ระบบการลาแยกจากการมาสาย และมีรายงานรายวัน สรุปรายสัปดาห์ รายเดือนในเมนู “การลาของนักเรียน”'},
   {sel:'#recCta',icon:'ph-alarm',title:'ปุ่มบันทึกนักเรียนมาสาย',text:'ปุ่มใหญ่นี้อยู่หน้าแรกเสมอ กดแล้วไปหน้าบันทึกทันที ค้นหาชื่อนักเรียน หรือเลือกห้องแล้วแตะชื่อเพื่อบันทึกเวลามาสาย'},
   {sel:'#sidebar',icon:'ph-squares-four',title:'เมนูกลุ่มงาน',text:'เมนูจัดเป็นกลุ่มงาน — ภาพรวม · บันทึก · รายงาน · การลาของนักเรียน · จัดการข้อมูล · ตั้งค่า แต่ละกลุ่มมีสีประจำ และมีเมนูย่อย คลิกหัวกลุ่มเพื่อพับ/ขยาย'},
   {sel:'#btnCollapse',icon:'ph-sidebar-simple',title:'ย่อ / ขยายแถบเมนู',text:'กดเพื่อย่อเมนูเหลือเพียงไอคอน เพิ่มพื้นที่แสดงข้อมูลด้านขวาให้กว้างขึ้น'},
@@ -2279,8 +2299,8 @@ const TOUR=[
   {sel:'#sec-stats',icon:'ph-gauge',title:'ตัวเลขสรุปภาพรวม',text:'จำนวนนักเรียน การมาสาย ค่าเฉลี่ยต่อวัน และนักเรียนที่ต้องติดตาม พร้อมกราฟและอันดับด้านล่าง เลื่อนดูได้เลย'},
   {sel:'#btnTheme',icon:'ph-moon-stars',title:'โหมดมืด / โหมดสว่าง',text:'สลับโหมดได้ทั้งเว็บ ระบบจะ<b>ปรับสีตัวอักษรอัตโนมัติ</b>ให้อ่านชัดเจนเสมอ'},
   {sel:'#authArea',icon:'ph-shield-check',title:'เข้าสู่ระบบผู้ดูแล',text:'ผู้ดูแลสามารถบันทึกการมาสาย จัดการนักเรียน ครู ชั้นเรียน ภาคเรียน และปรับธีมสี/โลโก้ ระบบจะจำการเข้าสู่ระบบไว้จนกว่าจะกดออกจากระบบ'},
-  {sel:'#btnHelp',icon:'ph-sparkle',title:'เปิดคู่มืออีกครั้ง',text:'กดปุ่มนี้ หรือปุ่ม “ดูวิธีใช้งาน” ในหน้าแรก เมื่อต้องการดูคู่มือนี้อีกครั้ง'},
-  {icon:'ph-rocket-launch',title:'พร้อมใช้งานแล้ว! 🎉',text:'ติ๊ก <b>“ไม่ต้องแสดงอีก”</b> หากไม่ต้องการให้คู่มือแสดงทุกครั้งที่เปิดเว็บ แล้วกดเริ่มใช้งานได้เลย'},
+  {sel:'#btnHelp',icon:'ph-sparkle',title:'เปิดคู่มืออีกครั้ง',text:'คู่มือแสดงอัตโนมัติเพียงครั้งแรก ต้องการดูอีกครั้งให้กดปุ่มนี้ หรือปุ่ม “ดูวิธีใช้งาน” ในหน้าแรก'},
+  {icon:'ph-rocket-launch',title:'พร้อมใช้งานแล้ว! 🎉',text:'กด <b>เริ่มใช้งาน</b> ได้เลย · ปิดคู่มือได้ทุกเมื่อด้วยปุ่ม ✕ มุมขวาบน แตะพื้นที่มืดด้านนอก หรือกด Esc'},
 ];
 let tour=null;
 function visibleEl(el){if(!el)return false;const r=el.getBoundingClientRect(),cs=getComputedStyle(el);return r.width>0&&r.height>0&&r.right>4&&r.left<innerWidth-4&&cs.visibility!=='hidden'&&cs.display!=='none';}
@@ -2289,23 +2309,23 @@ function startTour(){
   if(tour)endTour(false);closeDrawer();closeSheet();$$('.modal-wrap').forEach(m=>m._close?.());
   if(current!=='dashboard'){pendingTour=true;ACT.go('dashboard');return;}
   const steps=TOUR.map(s=>({...s,el:s.sel?$(s.sel):null})).filter(s=>!s.sel||visibleEl(s.el));
-  tour={steps,i:0,hide:!!UI.tourHidden};
+  tour={steps,i:0};
   const w=document.createElement('div');w.id='tour';w.innerHTML=`<div class="tour-block"></div><div class="tour-spot center"></div><div class="tour-card"></div>`;document.body.appendChild(w);
+  w.querySelector('.tour-block').onclick=()=>endTour(); // แตะพื้นที่มืดด้านนอก = ปิดคู่มือ
   requestAnimationFrame(()=>w.classList.add('show'));tourStep(0);
 }
 function tourGo(d){if(!tour)return;const n=tour.i+d;if(n<0)return;if(n>=tour.steps.length)return endTour(true);tourStep(n);}
 function tourStep(i){
   tour.i=i;const st=tour.steps[i],n=tour.steps.length,card=$('#tour .tour-card');
   card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
-  card.innerHTML=`<button class="tour-x" data-tour="close" title="ปิด (Esc)"><i class="ph ph-x"></i></button>
-    <div class="flex items-center gap-3 pr-8"><div class="tour-orb"><i class="ph-duotone ${st.icon||'ph-sparkle'}"></i></div><div class="min-w-0"><div class="text-[11px] font-bold tracking-wider ptext">ขั้นตอน ${i+1} / ${n}</div><div class="font-extrabold text-lg leading-snug">${st.title}</div></div></div>
+  card.innerHTML=`<button class="tour-x" data-tour="close" title="ปิดคู่มือ (Esc)" aria-label="ปิดคู่มือ"><i class="ph-bold ph-x"></i></button>
+    <div class="flex items-center gap-3 pr-12"><div class="tour-orb"><i class="ph-duotone ${st.icon||'ph-sparkle'}"></i></div><div class="min-w-0"><div class="text-[11px] font-bold tracking-wider ptext">ขั้นตอน ${i+1} / ${n}</div><div class="font-extrabold text-lg leading-snug">${st.title}</div></div></div>
     <p class="mt-3 text-[15px] leading-relaxed muted">${st.text}</p>
     <div class="tour-dots">${tour.steps.map((_,k)=>`<span class="${k===i?'on':k<i?'past':''}"></span>`).join('')}</div>
     <div class="flex flex-wrap items-center justify-between gap-3 mt-4">
-      <label class="flex items-center gap-2 text-sm cursor-pointer select-none"><input type="checkbox" id="tourHide" class="chk" ${tour.hide?'checked':''}>ไม่ต้องแสดงอีก</label>
-      <div class="flex gap-2 ml-auto">${i>0?`<button class="btn btn-ghost btn-sm" data-tour="prev"><i class="ph ph-arrow-left"></i>ย้อนกลับ</button>`:`<button class="btn btn-ghost btn-sm" data-tour="close">ข้าม</button>`}<button class="btn btn-primary btn-sm" data-tour="next">${i===n-1?'เริ่มใช้งาน <i class="ph ph-rocket-launch"></i>':'ถัดไป <i class="ph ph-arrow-right"></i>'}</button></div>
+      <button class="btn btn-ghost btn-sm" data-tour="close" style="color:#ef4444"><i class="ph-bold ph-x"></i>ปิดคู่มือ</button>
+      <div class="flex gap-2 ml-auto">${i>0?`<button class="btn btn-ghost btn-sm" data-tour="prev" title="ย้อนกลับ"><i class="ph ph-arrow-left"></i></button>`:''}<button class="btn btn-primary btn-sm" data-tour="next">${i===n-1?'เริ่มใช้งาน <i class="ph ph-rocket-launch"></i>':'ถัดไป <i class="ph ph-arrow-right"></i>'}</button></div>
     </div>`;
-  card.querySelector('#tourHide').onchange=e=>tour.hide=e.target.checked;
   card.querySelectorAll('[data-tour]').forEach(b=>b.onclick=()=>{const a=b.dataset.tour;a==='next'?tourGo(1):a==='prev'?tourGo(-1):endTour(true);});
   if(st.el&&!isFixed(st.el)){st.el.scrollIntoView({block:'center',behavior:'smooth'});setTimeout(placeTour,450);}
   placeTour();
@@ -2324,7 +2344,7 @@ function placeTour(){
   else{x=(W-cw)/2;y=cl((H-ch)/2,12,H-ch-12);}
   Object.assign(card.style,{left:x+'px',top:y+'px'});
 }
-function endTour(save=true){if(!tour)return;if(save){UI.tourHidden=tour.hide;saveUI();}const w=$('#tour');w?.classList.remove('show');setTimeout(()=>w?.remove(),300);tour=null;}
+function endTour(save=true){if(!tour)return;if(save){UI.tourHidden=true;saveUI();}const w=$('#tour');w?.classList.remove('show');setTimeout(()=>w?.remove(),300);tour=null;}
 
 /* ============================== Init ============================== */
 let appStarted=false;
