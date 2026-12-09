@@ -384,7 +384,7 @@ const PREFIXES=['ด.ช.','ด.ญ.','นาย','นางสาว','นา�
 const T_PREFIX=['นาย','นาง','นางสาว','ว่าที่ร.ต.','ดร.','Mr.','Mrs.','Ms.'];
 const POSITIONS=['ผู้อำนวยการสถานศึกษา','รองผู้อำนวยการสถานศึกษา','ครูชำนาญการพิเศษ','ครูชำนาญการ','ครู','ครูผู้ช่วย','พนักงานราชการ','ครูอัตราจ้าง','เจ้าหน้าที่'];
 const DEFAULT_THEME={primary:'#4f46e5',secondary:'#06b6d4',bg:'#f3f5fb',surface:'#ffffff',text:'#1e293b',header:'#ffffff',headerText:'',sidebar:'#ffffff',sidebarText:'',radius:18,
-  groups:{overview:'#6366f1',record:'#f43f5e',report:'#0ea5e9',manage:'#10b981',settings:'#f59e0b'}};
+  groups:{overview:'#6366f1',record:'#f43f5e',report:'#0ea5e9',leave:'#8b5cf6',manage:'#10b981',settings:'#f59e0b'}};
 const PRESETS=[
   {name:'Indigo Sky',primary:'#4f46e5',secondary:'#06b6d4',sidebar:'#ffffff',header:'#ffffff',bg:'#f3f5fb'},
   {name:'Midnight',primary:'#6366f1',secondary:'#a855f7',sidebar:'#0f172a',header:'#ffffff',bg:'#f1f5f9'},
@@ -403,6 +403,12 @@ const MENU=[
     {id:'sum-daily',label:'สรุปรายวัน',icon:'ph-chart-bar'},
     {id:'sum-weekly',label:'สรุปรายสัปดาห์',icon:'ph-calendar-blank'},
     {id:'sum-monthly',label:'สรุปรายเดือน',icon:'ph-calendar'}]},
+  {key:'leave',label:'การลาของนักเรียน',icon:'ph-first-aid-kit',items:[
+    {id:'leave-dash',label:'ภาพรวมการลา',icon:'ph-chart-pie-slice'},
+    {id:'leave-record',label:'บันทึกการลา',icon:'ph-note-pencil'},
+    {id:'leave-daily',label:'รายงานการลารายวัน',icon:'ph-list-checks'},
+    {id:'leave-weekly',label:'สรุปการลารายสัปดาห์',icon:'ph-calendar-blank'},
+    {id:'leave-monthly',label:'สรุปการลารายเดือน',icon:'ph-calendar'}]},
   {key:'manage',label:'จัดการข้อมูล',icon:'ph-database',admin:true,items:[
     {id:'students',label:'ข้อมูลนักเรียน',icon:'ph-student'},
     {id:'teachers',label:'ข้อมูลครู/บุคลากร',icon:'ph-chalkboard-teacher'},
@@ -461,7 +467,8 @@ let UI=Object.assign({dark:matchMedia('(prefers-color-scheme: dark)').matches,co
 let isAdmin=!!(localStorage.getItem(AUTHK)||sessionStorage.getItem(AUTHK));
 let current='dashboard', navToken=0, charts=[], observers=[], pendingPage=null, pendingTour=false;
 const S={dash:null,lv:'',rd:{date:today(),level:'',room:'',q:''},rdSel:new Set(),sd:today(),sw:today(),sm:today().slice(0,7),stu:{cls:'',q:''},
-  rec:{date:today(),time:nowHM(),auto:true,reason:'',teacher:'',note:'',tab:'search',cls:'',q:''}};
+  rec:{date:today(),time:nowHM(),auto:true,reason:'',teacher:'',note:'',tab:'search',cls:'',q:''},
+  lvd:null,lr:{date:today(),to:today(),type:'sick',reason:'',teacher:'',note:'',tab:'search',cls:'',q:''},ld:{date:today(),level:'',room:'',type:'',q:''},ldSel:new Set(),lw:today(),lm:today().slice(0,7)};
 function safeJSON(s){try{return JSON.parse(s)}catch(e){return null}}
 const saveUI=()=>localStorage.setItem(UIK,JSON.stringify(UI));
 
@@ -511,7 +518,7 @@ const advisorsOf=(c,m=maps())=>[c?.advisorId,c?.advisor2Id].filter(Boolean).map(
 function loadDB(){
   DB=safeJSON(localStorage.getItem(KEY));
   if(!DB||!DB.settings){DB=seed();if(typeof ROSTER!=='undefined')applyRoster(DB,true);saveDB();}
-  ['terms','classes','students','teachers','lates'].forEach(k=>{if(!Array.isArray(DB[k]))DB[k]=[]});
+  ['terms','classes','students','teachers','lates','leaves'].forEach(k=>{if(!Array.isArray(DB[k]))DB[k]=[]});
   // ยังเป็นข้อมูลตัวอย่างอยู่ → แทนที่ด้วยรายชื่อนักเรียนจริงจากทะเบียนอัตโนมัติ (ครั้งเดียว)
   if(DB.settings.demo&&!DB.settings.roster&&typeof ROSTER!=='undefined'){applyRoster(DB,true);saveDB();}
   // เพิ่มรายชื่อครูและบุคลากรจากไฟล์รายชื่อครู (ครั้งเดียวต่อเวอร์ชันรายชื่อ)
@@ -537,15 +544,15 @@ function maps(){if(_mapsVer!==_ver){_maps={cls:new Map(DB.classes.map(c=>[c.id,c
 /* ============================== Cloud: Cloudflare Worker + D1 ==============================
  * เปิดผ่านเว็บ (http/https) → อ่าน/เขียนข้อมูลที่ฐานข้อมูล D1 ผ่าน Cloudflare Worker (GS_URL)
  * เปิดไฟล์ในเครื่อง (file://), localhost หรือใส่ ?local → เก็บในเบราว์เซอร์ (localStorage) เหมือนเดิม
- * การบันทึก: เทียบกับสำเนาล่าสุดจากชีต แล้วส่งเฉพาะแถวที่เพิ่ม/แก้/ลบ (ส่งไม่ได้จะลองใหม่อัตโนมัติ)
- * การรับข้อมูล: ตรวจเลขเวอร์ชันทุก 25 วินาที และเมื่อกลับมาที่หน้าเว็บ แล้วโหลดเฉพาะแผ่นงานที่เปลี่ยน */
+ * การบันทึก: เทียบกับสำเนาล่าสุดจากเซิร์ฟเวอร์ แล้วส่งเฉพาะแถวที่เพิ่ม/แก้/ลบ (ส่งไม่ได้จะลองใหม่อัตโนมัติ)
+ * การรับข้อมูล: ทุก 30 วินาที และเมื่อกลับมาที่หน้าเว็บ ขอเฉพาะแถวที่เปลี่ยนหลังเลขลำดับล่าสุด (GS.seq) */
 const GS_URL='https://mwlatenesstrackingsystem.keattisak.workers.dev/api';
-const TBL=['terms','classes','students','teachers','lates'],PARTS=['settings',...TBL];
+const TBL=['terms','classes','students','teachers','lates','leaves'],PARTS=['settings',...TBL];
 const BRAND_KEYS=['title','school','logo','theme'];
 const TKA='mlLate.gs.admin',TKT='mlLate.gs.teacher';
 const QS=new URLSearchParams(location.search);
 const IS_LOCALHOST=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-const GS={on:false,url:GS_URL,role:'',snap:null,revs:{},out:[],busy:false,loading:false,stale:new Set(),warned:false,retry:null,poll:null};
+const GS={on:false,url:GS_URL,role:'',snap:null,seq:0,epoch:'',gen:0,full:false,out:[],busy:false,loading:false,stale:false,warned:false,retry:null,poll:null,cacheT:null};
 // เทียบข้อมูลแบบไม่สนลำดับคีย์ และถือว่าช่องว่าง/null เท่ากับไม่มีค่า (ชีตไม่เก็บช่องว่าง)
 const sortDeep=o=>Array.isArray(o)?o.map(sortDeep):o&&typeof o==='object'?Object.keys(o).filter(k=>o[k]!==null&&o[k]!==undefined&&o[k]!=='').sort().reduce((a,k)=>(a[k]=sortDeep(o[k]),a),{}):o;
 const canon=o=>JSON.stringify(sortDeep(o));
@@ -570,48 +577,66 @@ async function api(a,body={}){
   return j;
 }
 
-/* ---------- รับข้อมูล ---------- */
+/* ---------- รับข้อมูล (เฉพาะที่เปลี่ยน) ----------
+ * GS.seq = เลขลำดับการเปลี่ยนแปลงล่าสุดที่เครื่องนี้มี → ขอเฉพาะแถวที่เปลี่ยนหลังจากนั้น (ไม่มีอะไรเปลี่ยน = แทบไม่อ่านฐานข้อมูล)
+ * เครื่องที่ "จดจำรหัสผ่าน" เก็บสำเนาข้อมูลไว้ในเบราว์เซอร์ เปิดหน้าใหม่จึงโหลดเฉพาะส่วนที่เปลี่ยน (ลบเมื่อออกจากระบบ) */
+const CACHEK='mlLate.gs.cache';
+const emptyDB=()=>({settings:{},...Object.fromEntries(TBL.map(k=>[k,[]]))});
 function takeSnap(){
   const s={settings:new Map(Object.entries(DB.settings).map(([k,v])=>[k,canon(v)]))};
   TBL.forEach(t=>s[t]=new Map(DB[t].map(r=>[String(r.id),canon(r)])));GS.snap=s;
 }
 const sig=(t,v)=>t==='settings'?Object.keys(v).sort().map(k=>k+'='+canon(v[k])).join('\n'):v.map(canon).sort().join('\n');
-// ใส่ข้อมูลจากชีตลง DB → คืนค่า {ch: มีอะไรเปลี่ยน, st: การตั้งค่าเปลี่ยน}
-function gsApply(data){
+// ใส่ข้อมูลจากเซิร์ฟเวอร์ลง DB: j.full = แทนที่ทั้งหมด · ไม่ full = j.data แถวที่เพิ่ม/แก้ + j.dels รหัสที่ถูกลบ → {ch: มีอะไรเปลี่ยน, st: การตั้งค่าเปลี่ยน}
+function gsApply(j){
   let ch=false,st=false;
-  for(const[k,v0]of Object.entries(data||{})){
-    const v=clean(v0);
-    if(k==='settings'){const cur=DB.settings;normalizeSettings(v);if(sig(k,cur)!==sig(k,v)){DB.settings=v;ch=st=true;}}
-    else if(TBL.includes(k)&&sig(k,DB[k])!==sig(k,v)){DB[k]=v;ch=true;}
+  if(j.full){
+    for(const k of PARTS){const v=clean(j.data?.[k]??(k==='settings'?{}:[]));
+      if(k==='settings'){normalizeSettings(v);if(sig(k,DB.settings)!==sig(k,v)){DB.settings=v;ch=st=true;}}
+      else if(sig(k,DB[k])!==sig(k,v)){DB[k]=v;ch=true;}}
+    takeSnap();return{ch,st};
   }
-  takeSnap();
+  for(const k of PARTS){
+    const up=j.data?.[k],del=j.dels?.[k];if(!up&&!del)continue;
+    if(k==='settings'){
+      for(const id of del||[])if(id in DB.settings){delete DB.settings[id];ch=st=true;}
+      for(const[id,v]of Object.entries(up||{}))if(canon(DB.settings[id])!==canon(v)){DB.settings[id]=v;ch=st=true;}
+      normalizeSettings();GS.snap.settings=new Map(Object.entries(DB.settings).map(([x,v])=>[x,canon(v)]));continue;
+    }
+    const snap=GS.snap[k];let rows=DB[k];
+    if(del?.length){const g=new Set(del.map(String)),n=rows.length;rows=rows.filter(r=>!g.has(String(r.id)));if(rows.length!==n)ch=true;g.forEach(id=>snap.delete(id));}
+    if(up?.length){const idx=new Map(rows.map((r,i)=>[String(r.id),i]));
+      for(const r of up){const id=String(r.id),c=canon(r),i=idx.get(id);snap.set(id,c);
+        if(i===undefined){idx.set(id,rows.length);rows.push(r);ch=true;}else if(canon(rows[i])!==c){rows[i]=r;ch=true;}}}
+    DB[k]=rows;
+  }
   return{ch,st};
 }
-async function gsRefresh(tables){
-  tables=tables.filter(Boolean);
-  if(!tables.length||GS.busy||GS.out.length||GS.loading)return;
-  GS.loading=true;
+const cacheStore=()=>localStorage.getItem(TKA)||localStorage.getItem(TKT)?localStorage:sessionStorage;
+function gsCacheClear(){localStorage.removeItem(CACHEK);sessionStorage.removeItem(CACHEK);}
+// เก็บสำเนาเฉพาะตอนที่ข้อมูลในเครื่องตรงกับเซิร์ฟเวอร์ (ไม่มีรายการค้างส่ง)
+function gsCacheSave(){
+  clearTimeout(GS.cacheT);
+  GS.cacheT=setTimeout(()=>{if(!GS.on||GS.busy||GS.out.length||GS.loading||!GS.seq)return;
+    try{gsCacheClear();cacheStore().setItem(CACHEK,JSON.stringify({seq:GS.seq,epoch:GS.epoch,data:DB}));}catch(e){gsCacheClear();}},1500);
+}
+async function gsPull(){
+  if(GS.busy||GS.out.length||GS.loading)return;
+  GS.loading=true;GS.last=Date.now();const gen=GS.gen;
   try{
-    const j=await api('load',{t:gsTok(),tables});
-    if(GS.busy||GS.out.length){tables.forEach(k=>GS.stale.add(k));return;} // มีการแก้ไขระหว่างโหลด → รอรอบถัดไป
-    tables.forEach(k=>GS.revs[k]=j.revs[k]);
-    const r=gsApply(j.data);
+    const j=await api('sync',{t:gsTok(),since:GS.full?0:GS.seq,epoch:GS.epoch});
+    if(gen!==GS.gen||GS.busy||GS.out.length){GS.stale=true;return;} // มีการแก้ไขระหว่างโหลด → รอรอบถัดไป
+    const r=gsApply(j);GS.seq=j.seq;GS.epoch=j.epoch;GS.full=GS.stale=false;
     if(r.ch){_ver++;onRemote(r.st);}
+    gsCacheSave();
   }catch(e){gsAuthFail(e);}
   finally{GS.loading=false;}
 }
-async function gsPoll(){
-  if(document.hidden||GS.busy||GS.out.length||GS.loading||!GS.snap)return;
-  try{
-    const j=await api('revs',{t:gsTok()});
-    const ch=PARTS.filter(k=>j.revs[k]!==GS.revs[k]||GS.stale.has(k));GS.stale.clear();
-    if(ch.length)await gsRefresh(ch);
-  }catch(e){gsAuthFail(e);}
-}
+async function gsPoll(){if(document.hidden||!GS.snap)return;await gsPull();}
 // โทเค็นหมดอายุ / ผู้ดูแลเปลี่ยนรหัส → กลับไปหน้าใส่รหัส
 function gsAuthFail(e){
   if(e?.code!=='auth')return console.warn(e);
-  gsDrop(store2(TKA)?TKA:TKT);
+  gsDrop(store2(TKA)?TKA:TKT);gsCacheClear();
   if(!GS.reloading){GS.reloading=true;toast('warning','สิทธิ์เข้าใช้งานหมดอายุ กรุณาเข้าใช้งานใหม่');setTimeout(()=>location.reload(),1200);}
 }
 // รีเฟรชหน้าจอเมื่อมีข้อมูลใหม่จากเครื่องอื่น โดยไม่รบกวนสิ่งที่ผู้ใช้กำลังพิมพ์
@@ -622,13 +647,14 @@ function onRemote(settingsChanged){
   if(p.update)p.update();else if(!busy)refresh();
 }
 
-/* ---------- ส่งการเปลี่ยนแปลงขึ้นชีต ---------- */
+/* ---------- ส่งการเปลี่ยนแปลงขึ้นเซิร์ฟเวอร์ ---------- */
 function diffTable(t){
   const s=GS.snap[t],up=[],del=[],seen=new Set();
   for(const r of DB[t]){const id=String(r.id);seen.add(id);if(s.get(id)!==canon(r))up.push(clean(r));}
   for(const id of s.keys())if(!seen.has(id))del.push(id);
   return up.length||del.length?{up,del}:null;
 }
+const OWNED=['lates','leaves']; // ตารางที่ครูบันทึกได้
 function gsPush(){
   if(!GS.snap)return;
   const admin=GS.role==='admin',ch={rows:{}};let any=false;
@@ -638,10 +664,10 @@ function gsPush(){
     for(const k of s.keys())if(!(k in DB.settings))del.push(k);
     if(Object.keys(set).length||del.length){ch.settings={set,del};any=true;}
   }
-  for(const t of admin?TBL:['lates']){const d=diffTable(t);if(d){ch.rows[t]=d;any=true;}}
+  for(const t of admin?TBL:OWNED){const d=diffTable(t);if(d){ch.rows[t]=d;any=true;}}
   takeSnap();
   if(!any)return;
-  GS.out.push(ch);gsFlush();
+  GS.gen++;GS.out.push(ch);gsFlush();
 }
 async function gsFlush(){
   if(GS.busy)return;GS.busy=true;clearTimeout(GS.retry);
@@ -657,15 +683,19 @@ async function gsFlush(){
         GS.out.shift();
         if(e.code==='auth')return gsAuthFail(e);
         toast('error',e.code==='forbidden'?'ไม่มีสิทธิ์บันทึกรายการนี้':'บันทึกไม่สำเร็จ: '+(e.message||e.code));
-        PARTS.forEach(k=>GS.stale.add(k));continue;
+        GS.full=GS.stale=true;continue;
       }
       GS.out.shift();
       if(GS.warned){GS.warned=false;toast('success','บันทึกขึ้นระบบเรียบร้อยแล้ว');}
-      PARTS.forEach(k=>{if(j.prev[k]!==GS.revs[k])GS.stale.add(k);GS.revs[k]=j.revs[k];}); // มีเครื่องอื่นแก้ระหว่างนี้ → โหลดใหม่
-      if(j.skipped){GS.stale.add('lates');toast('info','บางรายการมีผู้บันทึกจากเครื่องอื่นแล้ว ระบบแสดงข้อมูลล่าสุดให้');}
+      if(j.again){GS.full=GS.stale=true;toast('info','มีผู้บันทึกนักเรียนคนเดียวกันจากเครื่องอื่นพร้อมกัน ระบบแสดงข้อมูลล่าสุดให้');continue;}
+      // รายการที่เซิร์ฟเวอร์ไม่บันทึก (ซ้ำ/ไม่มีสิทธิ์) → แก้ข้อมูลในเครื่องให้ตรงกับเซิร์ฟเวอร์
+      const fx=Object.entries(j.fix||{});
+      if(fx.length){gsApply({data:Object.fromEntries(fx.map(([k,v])=>[k,v.up])),dels:Object.fromEntries(fx.map(([k,v])=>[k,v.del]))});_ver++;onRemote(false);}
+      if(j.skipped)toast('info','บางรายการมีผู้บันทึกจากเครื่องอื่นแล้ว หรือไม่มีสิทธิ์แก้ไข ระบบแสดงข้อมูลล่าสุดให้');
+      if(j.base===GS.seq)GS.seq=j.seq;else GS.stale=true; // มีเครื่องอื่นแก้ระหว่างนี้ → โหลดส่วนที่เปลี่ยน
     }
   }finally{GS.busy=false;}
-  if(GS.stale.size){const s=[...GS.stale];GS.stale.clear();gsRefresh(s);}
+  if(GS.stale)gsPull();else gsCacheSave();
 }
 const gsIdle=async(ms=15000)=>{const t=Date.now();while((GS.busy||GS.out.length)&&Date.now()-t<ms){gsFlush();await sleep(300);}};
 addEventListener('beforeunload',e=>{if(GS.on&&(GS.busy||GS.out.length)){e.preventDefault();e.returnValue='';}});
@@ -674,33 +704,38 @@ addEventListener('beforeunload',e=>{if(GS.on&&(GS.busy||GS.out.length)){e.preven
 const loginErr=e=>({bad_login:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',bad_code:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',no_code:'ยังไม่ได้ตั้งรหัสผ่านของครู (TEACHER_PASSWORD ของ Worker)',
   no_admin:'ยังไม่ได้ตั้งรหัสผ่านผู้ดูแล (ADMIN_PASSWORD ของ Worker)',locked:'ลองผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่',
   network:'เชื่อมต่อระบบไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต',auth:'สิทธิ์เข้าใช้งานหมดอายุ'}[e?.code]||'เข้าใช้งานไม่สำเร็จ ('+(e?.message||e?.code||'error')+')');
-// โหลดข้อมูลทั้งหมดด้วยโทเค็นที่มี (ผู้ดูแลก่อน แล้วจึงครู) → false ถ้าไม่มีสิทธิ์
+// โหลดข้อมูลด้วยโทเค็นที่มี (ผู้ดูแลก่อน แล้วจึงครู) → false ถ้าไม่มีสิทธิ์ · มีสำเนาในเครื่อง → โหลดเฉพาะส่วนที่เปลี่ยน
 async function gsEnter(){
-  const t=gsTok();if(!t)return false;
+  const t=gsTok();if(!t){gsCacheClear();return false;}
   GS.role=t.split('.')[0];
-  DB={settings:{},terms:[],classes:[],students:[],teachers:[],lates:[]};
-  let j;
-  try{j=await api('load',{t,tables:PARTS});}
-  catch(e){if(e.code!=='auth')throw e;gsDrop(store2(TKA)?TKA:TKT);return gsEnter();}
-  GS.revs={...j.revs};
-  for(const k of PARTS)if(k==='settings')DB.settings=j.data.settings||{};else DB[k]=j.data[k]||[];
-  takeSnap(); // สำเนาของข้อมูลในชีต
+  DB=emptyDB();GS.seq=0;GS.epoch='';GS.full=false;
+  const c=safeJSON(localStorage.getItem(CACHEK)||sessionStorage.getItem(CACHEK));
+  if(c?.data?.settings&&c.seq&&c.epoch){DB={...emptyDB(),...c.data};TBL.forEach(k=>{if(!Array.isArray(DB[k]))DB[k]=[];});GS.seq=c.seq;GS.epoch=c.epoch;}
+  takeSnap();
+  let j=null;
+  try{j=await api('sync',{t,since:GS.seq,epoch:GS.epoch});}
+  catch(e){
+    if(e.code==='auth'){gsDrop(store2(TKA)?TKA:TKT);gsCacheClear();return gsEnter();}
+    if(!(e.code==='network'&&GS.seq))throw e;
+    toast('warning','เชื่อมต่อระบบไม่ได้ แสดงข้อมูลล่าสุดที่เก็บไว้ในเครื่อง');GS.stale=true;
+  }
+  if(j){gsApply(j);GS.seq=j.seq;GS.epoch=j.epoch;}
   isAdmin=GS.role==='admin';
-  if(isAdmin&&!Object.keys(DB.settings).length){ // ชีตว่าง → สร้างค่าเริ่มต้น (และรายชื่อ ถ้ามีในไฟล์)
+  if(isAdmin&&!Object.keys(DB.settings).length){ // ฐานข้อมูลว่าง → สร้างค่าเริ่มต้น (และรายชื่อ ถ้ามีในไฟล์)
     const s=seed();DB.settings=s.settings;if(!DB.terms.length)DB.terms=s.terms;
     if(typeof ROSTER!=='undefined'&&!DB.students.length)applyRoster(DB,true);
     if(typeof STAFF!=='undefined')applyStaff(DB);
   }
   normalizeSettings();
   if(isAdmin)gsPush();else takeSnap();
-  _ver++;
-  if(!GS.poll){GS.poll=setInterval(gsPoll,25000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)gsPoll();});}
+  _ver++;gsCacheSave();
+  if(!GS.poll){GS.poll=setInterval(gsPoll,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-(GS.last||0)>10000)gsPoll();});}
   return true;
 }
 async function gsShowGate(){
   let pub={brand:{},hasCode:false};try{pub=await api('public');}catch(e){console.warn(e);}
   const brand=pub.brand||{};
-  DB={settings:Object.fromEntries(Object.entries(brand).filter(([k,v])=>BRAND_KEYS.includes(k)&&v!=null)),terms:[],classes:[],students:[],teachers:[],lates:[]};
+  DB={...emptyDB(),settings:Object.fromEntries(Object.entries(brand).filter(([k,v])=>BRAND_KEYS.includes(k)&&v!=null))};
   normalizeSettings();_ver++;applyTheme();renderBrand();
   const st=DB.settings,g=document.createElement('div');g.id='gate';
   g.innerHTML=`<div class="gate-card card p-6 sm:p-8 fade-in">
@@ -755,7 +790,7 @@ function academicTerms(){
 function seed(keepSettings=null){
   const db={settings:keepSettings||{title:'ระบบบันทึกการมาโรงเรียนสาย',school:'โรงเรียนมวกเหล็ก',logo:'',lateTime:'08:00',grace:0,watch:3,
       reasons:['ตื่นสาย','รถติด / การเดินทาง','ไม่สบาย','ธุระครอบครัว','ช่วยงานผู้ปกครอง','อื่น ๆ'],theme:structuredClone(DEFAULT_THEME)},
-    terms:academicTerms(),classes:[],students:[],teachers:[],lates:[]};
+    terms:academicTerms(),classes:[],students:[],teachers:[],lates:[],leaves:[]};
   return db;
 }
 
@@ -821,10 +856,10 @@ const activeTerm=()=>DB.terms.find(t=>t.active)||[...DB.terms].sort((a,b)=>b.sta
 function termRange(){const t=activeTerm();return t?{start:t.start,end:t.end,label:`ภาคเรียนที่ ${t.term}/${t.year}`}:{start:'0000-01-01',end:'9999-12-31',label:'ทั้งหมด'};}
 function defaultSel(){const t=activeTerm();return t?'t:'+t.id:'all';}
 function validSel(s){if(s==='all')return true;if(s.startsWith('t:'))return DB.terms.some(t=>t.id===s.slice(2));if(s.startsWith('y:'))return DB.terms.some(t=>t.year===s.slice(2));return false;}
-function rangeOf(sel){
+function rangeOf(sel,list=DB.lates){
   if(sel?.startsWith('t:')){const t=DB.terms.find(x=>x.id===sel.slice(2));if(t)return{start:t.start,end:t.end,label:`ภาคเรียนที่ ${t.term}/${t.year}`};}
   if(sel?.startsWith('y:')){const ts=DB.terms.filter(t=>t.year===sel.slice(2));if(ts.length)return{start:ts.map(t=>t.start).sort()[0],end:ts.map(t=>t.end).sort().at(-1),label:`ปีการศึกษา ${sel.slice(2)}`};}
-  const ds=DB.lates.map(l=>l.date).sort();return{start:ds[0]||today(),end:ds.at(-1)||today(),label:'ข้อมูลทั้งหมด'};
+  const ds=list.map(l=>l.date).sort();return{start:ds[0]||today(),end:ds.at(-1)||today(),label:'ข้อมูลทั้งหมด'};
 }
 function termOptions(sel){
   const years=[...new Set(DB.terms.map(t=>t.year))].sort((a,b)=>b-a);let h='';
@@ -1003,6 +1038,11 @@ function appList(){return[
   {id:'sum-daily',label:'สรุปรายวัน',icon:'ph-chart-bar',c:['#6BE38A','#28B446']},
   {id:'sum-weekly',label:'รายสัปดาห์',icon:'ph-calendar-blank',c:['#FFC15E','#FF9500']},
   {id:'sum-monthly',label:'รายเดือน',icon:'ph-calendar',c:['#FF7EB0','#FF2D55']},
+  {id:'leave-record',label:'บันทึกการลา',icon:'ph-first-aid-kit',c:['#B79CFF','#7C3AED'],badge:DB.leaves.filter(l=>l.date===today()).length},
+  {id:'leave-dash',label:'ภาพรวมการลา',icon:'ph-chart-pie-slice',c:['#C4B5FD','#8B5CF6']},
+  {id:'leave-daily',label:'รายงานการลา',icon:'ph-list-checks',c:['#F9A8D4','#DB2777']},
+  {id:'leave-weekly',label:'ลารายสัปดาห์',icon:'ph-calendar-blank',c:['#99F6E4','#0D9488']},
+  {id:'leave-monthly',label:'ลารายเดือน',icon:'ph-calendar',c:['#A5B4FC','#4F46E5']},
   {id:'students',label:'นักเรียน',icon:'ph-student',c:['#D08BFF','#AF52DE'],admin:true},
   {id:'teachers',label:'ครู',icon:'ph-chalkboard-teacher',c:['#6FE0DA','#14A3A3'],admin:true},
   {id:'classes',label:'ห้องเรียน',icon:'ph-buildings',c:['#FFDF5E','#F5A300'],admin:true},
@@ -1089,6 +1129,7 @@ html(){
         <div class="flex flex-wrap gap-2 mt-4">
           <button class="btn hero-btn" data-act="tour"><i class="ph ph-play-circle text-lg"></i>ดูวิธีใช้งาน</button>
           <button class="btn hero-btn" data-act="go" data-id="rep-daily"><i class="ph ph-file-text text-lg"></i>รายงานวันนี้</button>
+          <button class="btn hero-btn" data-act="go" data-id="leave-record"><i class="ph ph-first-aid-kit text-lg"></i>บันทึกการลา</button>
         </div>
       </div>
       <div class="hero-clock p-5 md:w-64 text-center">
@@ -1096,6 +1137,7 @@ html(){
         <div id="heroClock" class="text-4xl font-extrabold tabular-nums tracking-tight">--:--:--</div>
         <div class="text-xs opacity-80 mt-1">${lateRule()}</div>
         <div class="mt-3 pt-3 border-t border-white/25 flex items-center justify-center gap-2 text-sm"><i class="ph-fill ph-bell-ringing"></i>มาสายวันนี้ <b class="text-lg">${tCount}</b> คน</div>
+        <button type="button" class="mt-1 flex items-center justify-center gap-2 text-sm w-full" data-act="go" data-id="leave-daily"><i class="ph-fill ph-first-aid-kit"></i>ลาวันนี้ <b class="text-lg">${DB.leaves.filter(l=>l.date===td).length}</b> คน</button>
       </div>
     </div>
   </section>
@@ -1230,7 +1272,7 @@ update(){this.list();S.rec.tab==='search'?this.results():this.grid();}
 /* บันทึกได้โดยไม่ต้องเข้าสู่ระบบ: ผู้ที่ไม่ได้เข้าสู่ระบบลบ/ยกเลิกได้เฉพาะรายการที่บันทึกจากเครื่องนี้ในวันนั้น */
 const isMine=id=>!!UI.mine?.[id];
 const canUndo=id=>isAdmin||isMine(id);
-function markMine(id,date){const td=today();UI.mine=Object.fromEntries(Object.entries(UI.mine||{}).filter(([,d])=>d>=td));UI.mine[id]=date;saveUI();}
+function markMine(id,date){const td=today();UI.mine=Object.fromEntries(Object.entries(UI.mine||{}).filter(([,d])=>d>=td));UI.mine[id]=date>td?date:td;saveUI();}
 async function recordLate(sid){
   const r=S.rec,s=maps().stu.get(sid);if(!s)return;
   const date=$('#recDate')?.value||r.date||today();let time=$('#recTime')?.value||r.time;
@@ -1395,6 +1437,346 @@ mount(){bindDateNav('smMonth','month',v=>{S.sm=v;refresh(true);});bindLv('smLv')
   const rs=countBy(this.L,x=>x.reason||'ไม่ระบุ'),k=[...rs.keys()].sort((a,b)=>rs.get(b)-rs.get(a));mkChart('cSmReason',()=>donutCfg(k,k.map(x=>rs.get(x))));
   const w=DB.settings.watch;
   lazyRows($('#smBody'),this.rank,(x,i)=>`<tr><td class="muted">${i+1}</td><td><div class="flex items-center gap-2.5">${avatar(x.s,'!w-8 !h-8 !text-sm !rounded-lg')}${stuLink(x.s)}</div></td><td><span class="badge" style="--c:var(--g-report)">${esc(clsLabel(x.c))}</span></td><td class="text-center">${countBadge(x.n)}</td><td class="text-center tabular-nums">${x.mins}</td><td class="muted text-sm">${thDate(x.last)}</td><td>${x.n>=w?'<span class="badge" style="--c:#ef4444"><i class="ph-fill ph-warning"></i>ต้องติดตาม</span>':x.n>=2?'<span class="badge" style="--c:#f59e0b">เฝ้าระวัง</span>':'<span class="badge" style="--c:#10b981">ปกติ</span>'}</td></tr>`,7);}
+};
+
+/* ============================== การลาของนักเรียน (แยกจากระบบมาสาย · ตาราง leaves) ============================== */
+const LEAVE_TYPES={sick:{label:'ลาป่วย',short:'ป่วย',icon:'ph-first-aid-kit',c:'#ef4444'},personal:{label:'ลากิจ',short:'กิจ',icon:'ph-briefcase',c:'#0ea5e9'}};
+const LEAVE_HINTS={sick:['ไข้หวัด / มีไข้','ปวดท้อง','ปวดศีรษะ','ไปพบแพทย์ / โรงพยาบาล','ท้องเสีย','อุบัติเหตุ / บาดเจ็บ'],personal:['ธุระครอบครัว','ไปต่างจังหวัด','งานบุญ / งานศพ','ติดต่อราชการ','ช่วยงานผู้ปกครอง','กิจกรรม / แข่งขันภายนอก']};
+const LEAVE_WATCH=3,LEAVE_MAX_DAYS=31;
+const ltOf=t=>LEAVE_TYPES[t]||LEAVE_TYPES.personal;
+const ltBadge=t=>{const x=ltOf(t);return `<span class="badge" style="--c:${x.c}"><i class="ph-fill ${x.icon}"></i>${x.label}</span>`;};
+const leavesIn=(a,b)=>DB.leaves.filter(l=>l.date>=a&&l.date<=b);
+const leavesOn=d=>DB.leaves.filter(l=>l.date===d);
+const typeCount=L=>{let sick=0,personal=0;L.forEach(x=>x.type==='sick'?sick++:personal++);return{sick,personal};};
+const typeSplit=(s,p)=>!s&&!p?'<span class="muted">-</span>':`<span class="inline-flex flex-wrap gap-1">${s?`<span class="badge" style="--c:${LEAVE_TYPES.sick.c}">ป่วย ${s}</span>`:''}${p?`<span class="badge" style="--c:${LEAVE_TYPES.personal.c}">กิจ ${p}</span>`:''}</span>`;
+const leaveCountBadge=n=>`<span class="badge" style="--c:${n>=LEAVE_WATCH?'#ef4444':n>=2?'#f59e0b':'#10b981'}">${n} วัน</span>`;
+const leaveActs=x=>isAdmin||isMine(x.id)?actBtns('leave',x.id):'';
+const stuMatch=(s,c,q)=>(stuName(s)+' '+clsLabel(c)+' เลขที่ '+s.no+' '+(s.code||'')).toLowerCase().includes(q);
+// วันที่ลา: ช่วงวันที่ (ข้ามเสาร์-อาทิตย์ สูงสุด 31 วัน) · เลือกวันเดียวบันทึกวันนั้นได้เสมอ
+function leaveDays(a,b){if(!a)return[];if(!b||b<a)b=a;if(a===b)return[a];const out=[];for(let d=a;d<=b&&out.length<LEAVE_MAX_DAYS;d=addDays(d,1))if(isWeekday(d))out.push(d);return out;}
+// กราฟแท่งซ้อน ลาป่วย/ลากิจ
+function stackCfg(labels,sets,horizontal=false){const o=axOpts(horizontal);o.scales.x.stacked=o.scales.y.stacked=true;o.interaction={mode:'index',intersect:false};
+  o.plugins={...o.plugins,valueLabels:false,legend:{display:true,position:'bottom',labels:{usePointStyle:true,boxWidth:8,padding:12}}};
+  return{type:'bar',data:{labels,datasets:sets.map(s=>({label:s.label,data:s.data,backgroundColor:alpha(s.c,.85),hoverBackgroundColor:s.c,borderRadius:6,borderSkipped:false,maxBarThickness:40}))},options:o};}
+const typeSets=(keys,L,keyFn)=>['sick','personal'].map(t=>{const m=countBy(L.filter(x=>x.type===t),keyFn);return{label:LEAVE_TYPES[t].label,c:LEAVE_TYPES[t].c,data:keys.map(k=>m.get(k)||0)};});
+function typeDonut(L){const tc=typeCount(L),c=donutCfg(['ลาป่วย','ลากิจ'],[tc.sick,tc.personal]);c.data.datasets[0].backgroundColor=[LEAVE_TYPES.sick.c,LEAVE_TYPES.personal.c];c.options.plugins.valueLabels={unit:'รวม (วัน)'};return c;}
+function reasonBars(L){const rs=countBy(L,x=>x.reason||'ไม่ระบุ'),k=[...rs.keys()].sort((a,b)=>rs.get(b)-rs.get(a)).slice(0,8);return barCfg(k,k.map(x=>rs.get(x)),{horizontal:true,label:'ลา (วัน)'});}
+// รวมรายนักเรียน: จำนวนวันลา แยกประเภท และวันล่าสุด
+function leaveRank(L){const m=new Map();L.forEach(x=>{if(!m.has(x.studentId))m.set(x.studentId,{s:x.s,c:x.c,sick:0,personal:0,n:0,last:'',list:[]});const o=m.get(x.studentId);o[x.type==='sick'?'sick':'personal']++;o.n++;o.list.push(x);if(x.date>o.last)o.last=x.date;});
+  return[...m.values()].sort((a,b)=>b.n-a.n||sortLate(a,b));}
+const lvStuRow=(x,i,extra)=>`<tr><td class="muted">${i+1}</td><td><div class="flex items-center gap-2.5">${avatar(x.s,'!w-8 !h-8 !text-sm !rounded-lg')}${stuLink(x.s)}</div></td><td><span class="badge" style="--c:var(--g-report)">${esc(clsLabel(x.c))}</span></td>${extra}</tr>`;
+
+/* ---------- L1) ภาพรวมการลา ---------- */
+PAGES['leave-dash']={skel:'dash',
+html(){
+  if(!S.lvd||!validSel(S.lvd))S.lvd=defaultSel();
+  const R=rangeOf(S.lvd,DB.leaves),td=today(),L=leavesIn(R.start,R.end).map(enrich).filter(x=>x.s&&x.c);
+  const nStu=DB.students.length,uniq=new Set(L.map(x=>x.studentId)).size,tc=typeCount(L),T=leavesOn(td),tt=typeCount(T);
+  const rank=leaveRank(L),watch=rank.filter(x=>x.n>=LEAVE_WATCH).length;
+  this.d={R,L,endD:minStr(R.end,td)};
+  const pc=n=>L.length?(n/L.length*100).toFixed(0):0;
+  return `
+  <div class="card p-4 mb-5 flex flex-wrap items-center gap-3">
+    <button class="btn btn-primary" data-act="go" data-id="leave-record"><i class="ph-bold ph-note-pencil text-lg"></i>บันทึกการลา</button>
+    <button class="btn btn-soft" data-act="go" data-id="leave-daily"><i class="ph ph-list-checks text-lg"></i>รายงานรายวัน</button>
+    <div class="sm:ml-auto flex items-center gap-2 w-full sm:w-auto"><span class="ch-ic !w-10 !h-10"><i class="ph-duotone ph-calendar-check"></i></span><select id="lvdFilter" class="input !h-10 sm:w-72">${termOptions(S.lvd)}</select></div>
+  </div>
+  <div class="text-sm muted mb-3 flex flex-wrap items-center gap-2"><span class="badge" style="--c:var(--primary)"><i class="ph-fill ph-funnel"></i>${R.label}</span>${thDate(R.start)} – ${thDate(R.end)}</div>
+  <section class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 md:gap-4 mb-5 stagger">
+    ${statCard('ph-calendar-x','การลาทั้งหมด',L.length,'วัน · '+R.label,'#8b5cf6')}
+    ${statCard(LEAVE_TYPES.sick.icon,'ลาป่วย',tc.sick,`${pc(tc.sick)}% ของการลา`,LEAVE_TYPES.sick.c)}
+    ${statCard(LEAVE_TYPES.personal.icon,'ลากิจ',tc.personal,`${pc(tc.personal)}% ของการลา`,LEAVE_TYPES.personal.c)}
+    ${statCard('ph-user-circle','นักเรียนที่ลา',uniq,`คิดเป็น ${nStu?(uniq/nStu*100).toFixed(1):0}% ของนักเรียน`,'#6366f1')}
+    ${statCard('ph-bell-ringing','ลาวันนี้',T.length,`ป่วย ${tt.sick} · กิจ ${tt.personal} คน`,'#f59e0b')}
+    ${statCard('ph-warning-circle','ลาบ่อย',watch,`ลา ≥ ${LEAVE_WATCH} วัน`,'#ef4444')}
+  </section>
+  <section class="grid lg:grid-cols-3 gap-5 mb-5">
+    <div class="card p-5 lg:col-span-2">${cardHead('ph-chart-bar','แนวโน้มการลา',R.label)}${chartBox('cLvTrend','h-72')}</div>
+    <div class="card p-5">${cardHead('ph-chart-donut','ลาป่วย / ลากิจ','จำนวนวันที่ลา')}${L.length?chartBox('cLvType','h-72'):emptyState()}</div>
+    <div class="card p-5">${cardHead('ph-buildings','ตามระดับชั้น')}${chartBox('cLvLevel','h-60')}</div>
+    <div class="card p-5">${cardHead('ph-calendar-blank','ตามวันในสัปดาห์')}${chartBox('cLvWd','h-60')}</div>
+    <div class="card p-5">${cardHead('ph-clipboard-text','เหตุผลการลาที่พบบ่อย')}${L.length?chartBox('cLvReason','h-60'):emptyState()}</div>
+  </section>
+  <section class="grid lg:grid-cols-5 gap-5">
+    <div class="card p-5 lg:col-span-3">${cardHead('ph-trophy','นักเรียนที่ลาบ่อยที่สุด 10 อันดับ',R.label,`<span class="badge" style="--c:#ef4444">ลาบ่อย ${watch} คน</span>`)}
+      <div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>#</th><th>ชื่อ-สกุล</th><th>ชั้น/ห้อง</th><th>ประเภท</th><th class="text-center">รวม</th><th>ล่าสุด</th></tr></thead><tbody>
+      ${rank.length?rank.slice(0,10).map((x,i)=>lvStuRow(x,i,`<td>${typeSplit(x.sick,x.personal)}</td><td class="text-center">${leaveCountBadge(x.n)}</td><td class="muted text-sm">${thDate(x.last)}</td>`)).join(''):`<tr><td colspan="6">${emptyState('ยังไม่มีข้อมูลการลา')}</td></tr>`}
+      </tbody></table></div></div>
+    <div class="card p-5 lg:col-span-2">${cardHead('ph-clock-clockwise','บันทึกการลาล่าสุด','เรียงตามเวลาที่บันทึก · แสดงทีละ 10 รายการ',`<button class="btn btn-soft btn-sm" data-act="go" data-id="leave-daily">รายงาน</button>`)}
+      <div class="space-y-1" id="lvLatest"></div><div id="lvLatestPg" class="no-print"></div></div>
+  </section>`;
+},
+mount(){
+  $('#lvdFilter').onchange=e=>{S.lvd=e.target.value;refresh(true);};
+  const{R,L,endD}=this.d;
+  const latest=[...DB.leaves].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)||b.date.localeCompare(a.date));
+  paginate($('#lvLatest'),latest,part=>part.map(enrich).filter(x=>x.s).map(x=>`<div class="list-item">${avatar(x.s)}<div class="min-w-0 flex-1"><div class="font-semibold truncate">${stuLink(x.s)}</div><div class="text-xs muted truncate">${esc(clsLabel(x.c))} · ${thDate(x.date)} · ${esc(x.reason||'-')}</div></div><div class="shrink-0">${ltBadge(x.type)}</div></div>`).join(''),{pagerBox:$('#lvLatestPg'),empty:emptyState('ยังไม่มีบันทึกการลา')});
+  const has=new Set(L.map(x=>x.date)),days=[];
+  for(let d=R.start;d<=endD;d=addDays(d,1))if(isWeekday(d)||has.has(d))days.push(d);
+  let keys=days,kf=x=>x.date,labels=days.map(d=>thDate(d,{day:'numeric',month:'short'}));
+  if(days.length>110){keys=[...new Set(days.map(weekStart))];kf=x=>weekStart(x.date);labels=keys.map(w=>'สัปดาห์ '+thDate(w,{day:'numeric',month:'short'}));}
+  mkChart('cLvTrend',()=>stackCfg(labels,typeSets(keys,L,kf)));
+  mkChart('cLvType',()=>typeDonut(L));
+  const lvK=levels();mkChart('cLvLevel',()=>stackCfg(lvK,typeSets(lvK,L,x=>x.c.level)));
+  const wd=[1,2,3,4,5];mkChart('cLvWd',()=>stackCfg(wd.map(i=>TH_DAYS[i]),typeSets(wd,L,x=>parseISO(x.date).getDay())));
+  mkChart('cLvReason',()=>reasonBars(L));
+}};
+
+/* ---------- L2) บันทึกการลา ---------- */
+PAGES['leave-record']={
+html(){
+  const r=S.lr;if(!r.teacher&&UI.lastTeacher)r.teacher=UI.lastTeacher;
+  const warn=!DB.students.length?`<div class="card p-4 mb-5 flex items-center gap-3" style="border-color:#f59e0b"><i class="ph-duotone ph-warning text-2xl" style="color:#f59e0b"></i><div class="flex-1 text-sm">ยังไม่มีข้อมูลนักเรียน กรุณาเพิ่มชั้นเรียนและนักเรียนก่อน</div></div>`:'';
+  return `${warn}<div class="grid lg:grid-cols-5 gap-5">
+  <div class="lg:col-span-3 space-y-5">
+    <div class="card p-5">${cardHead('ph-note-pencil','ข้อมูลการลา','เลือกประเภท วันที่ลา และระบุเหตุผล แล้วเลือกนักเรียนด้านล่าง')}
+      <div class="seg mb-4" id="lrType">${Object.entries(LEAVE_TYPES).map(([k,x])=>`<button type="button" data-type="${k}" class="${r.type===k?'active':''}"><i class="ph-fill ${x.icon}" style="color:${x.c}"></i>${x.label}</button>`).join('')}</div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        ${field('ลาตั้งแต่วันที่',`<input type="date" id="lrFrom" class="input" value="${r.date}">`)}
+        ${field('ถึงวันที่',`<input type="date" id="lrTo" class="input" value="${r.to}" min="${r.date}"><div class="text-xs mt-1 font-semibold" style="color:var(--g-leave-tx)" id="lrDays"></div>`)}
+        ${field('เหตุผลการลา *',`<input id="lrReason" class="input" list="lrHints" maxlength="200" autocomplete="off" placeholder="พิมพ์เหตุผล หรือแตะตัวเลือกด้านล่าง" value="${esc(r.reason)}"><datalist id="lrHints"></datalist><div class="flex flex-wrap gap-1.5 mt-2" id="lrChips"></div>`,'sm:col-span-2')}
+        ${field(isAdmin?'ผู้บันทึก':'ผู้บันทึก *',`<select id="lrTeacher" class="input">${teacherOpts(r.teacher,isAdmin?'— ไม่ระบุ —':'— เลือกชื่อผู้บันทึก —')}</select>`)}
+        ${field('หมายเหตุ (ถ้ามี)',`<input id="lrNote" class="input" maxlength="200" placeholder="เช่น ผู้ปกครองโทรแจ้ง, มีใบรับรองแพทย์" value="${esc(r.note)}">`)}
+      </div>${isAdmin?'':`<div class="mt-4 text-xs muted flex items-start gap-1.5"><i class="ph-bold ph-info mt-0.5"></i><span>แก้ไข/ลบได้เฉพาะรายการที่บันทึกจากเครื่องนี้ ส่วนรายการอื่นต้องให้ผู้ดูแลระบบแก้ไข</span></div>`}</div>
+    <div class="card p-5">
+      <div class="seg mb-4" id="lrTabs"><button data-ltab="search" class="${r.tab==='search'?'active':''}"><i class="ph ph-magnifying-glass"></i>ค้นหารายบุคคล</button><button data-ltab="room" class="${r.tab==='room'?'active':''}"><i class="ph ph-squares-four"></i>เลือกจากห้อง</button></div>
+      <div id="lrTabBody" style="--g-record:var(--g-leave);--g-record-on:var(--g-leave-on);--g-record-tx:var(--g-leave-tx)"></div>
+    </div>
+  </div>
+  <div class="lg:col-span-2"><div class="card p-5 lg:sticky lg:top-20">
+    <div class="flex items-start gap-3 mb-4"><div class="ch-ic"><i class="ph-duotone ph-list-checks"></i></div><div class="flex-1 min-w-0"><div class="font-bold">รายการลา</div><div class="text-xs muted" id="lrListDate"></div></div><span class="badge" style="--c:var(--g-leave)" id="lrCount">0 คน</span></div>
+    <div id="lrList"></div><div id="lrListPg"></div>
+  </div></div></div>`;
+},
+mount(){
+  const r=S.lr;
+  const days=()=>{const n=leaveDays(r.date,r.to).length;$('#lrDays').innerHTML=r.to>r.date?`<i class="ph-bold ph-info"></i> ลา ${n} วันทำการ (ไม่นับเสาร์-อาทิตย์${n>=LEAVE_MAX_DAYS?` · สูงสุด ${LEAVE_MAX_DAYS} วัน`:''})`:'<i class="ph-bold ph-info"></i> ลา 1 วัน';};
+  $('#lrFrom').onchange=e=>{r.date=e.target.value||today();if(r.to<r.date)r.to=r.date;$('#lrTo').value=r.to;$('#lrTo').min=r.date;days();this.update();};
+  $('#lrTo').onchange=e=>{r.to=e.target.value||r.date;if(r.to<r.date){r.to=r.date;e.target.value=r.to;}days();this.update();};
+  $('#lrReason').oninput=e=>r.reason=e.target.value;
+  $('#lrTeacher').onchange=e=>{r.teacher=UI.lastTeacher=e.target.value;saveUI();};
+  $('#lrNote').oninput=e=>r.note=e.target.value;
+  $$('#lrType [data-type]').forEach(b=>b.onclick=()=>{r.type=b.dataset.type;$$('#lrType [data-type]').forEach(x=>x.classList.toggle('active',x===b));this.hints();});
+  $('#lrChips').onclick=e=>{const b=e.target.closest('[data-hint]');if(!b)return;r.reason=b.dataset.hint;$('#lrReason').value=r.reason;};
+  $$('#lrTabs [data-ltab]').forEach(b=>b.onclick=()=>{r.tab=b.dataset.ltab;$$('#lrTabs [data-ltab]').forEach(x=>x.classList.toggle('active',x===b));this.tabBody();});
+  days();this.hints();this.tabBody();this.list();
+},
+// ตัวเลือกเหตุผล: ตามประเภทการลา + เหตุผลที่ใช้บ่อยในระบบ
+hints(){
+  const t=S.lr.type,used=countBy(DB.leaves.filter(l=>l.type===t&&l.reason),l=>l.reason);
+  const top=[...used.keys()].sort((a,b)=>used.get(b)-used.get(a)).slice(0,8);
+  $('#lrHints').innerHTML=[...new Set([...LEAVE_HINTS[t],...top])].map(x=>`<option value="${esc(x)}">`).join('');
+  $('#lrChips').innerHTML=LEAVE_HINTS[t].map(x=>`<button type="button" class="chip !h-8 !px-3 !text-xs" data-hint="${esc(x)}">${esc(x)}</button>`).join('');
+},
+tabBody(){
+  const r=S.lr,box=$('#lrTabBody');
+  if(r.tab==='search'){
+    box.innerHTML=`<div class="relative"><i class="ph ph-magnifying-glass in-ic"></i><input id="lrSearch" class="input pl-11 !h-12" placeholder="พิมพ์ชื่อ นามสกุล เลขที่ รหัส หรือชั้น เช่น ม.1/2" autocomplete="off" value="${esc(r.q)}"></div><div id="lrResults" class="mt-3"></div><div id="lrResultsPg"></div>`;
+    const i=$('#lrSearch');i.oninput=()=>{r.q=i.value;this.results();};this.results();
+  }else{
+    if(!r.cls||!DB.classes.some(c=>c.id===r.cls))r.cls=sortedClasses()[0]?.id||'';
+    box.innerHTML=`<div class="flex flex-wrap items-center gap-3"><div class="flex-1 min-w-[160px]"><select id="lrClass" class="input">${classOptions(r.cls)}</select></div><div class="text-xs muted flex items-center gap-1"><i class="ph ph-hand-tap"></i>แตะชื่อเพื่อบันทึกการลา / แตะอีกครั้งเพื่อยกเลิก</div></div><div id="lrGrid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2 mt-4"></div>`;
+    $('#lrClass').onchange=e=>{r.cls=e.target.value;this.grid();};this.grid();
+  }
+},
+leaveSet(){const m=new Map();leavesOn(S.lr.date).forEach(l=>m.set(l.studentId,l));return m;},
+pickBtn(s,l){const one=S.lr.to<=S.lr.date;return l&&one?ltBadge(l.type):`${l?ltBadge(l.type):''}<button class="btn btn-primary btn-sm" data-act="rec-leave" data-id="${s.id}"><i class="ph-bold ph-note-pencil"></i>บันทึกการลา</button>`;},
+results(){
+  const box=$('#lrResults');if(!box)return;const q=S.lr.q.trim().toLowerCase();
+  if(!q){box._sig=null;$('#lrResultsPg').innerHTML='';box.innerHTML=`<div class="empty !py-8"><div class="empty-ic"><i class="ph-duotone ph-magnifying-glass"></i></div><div class="font-semibold">ค้นหานักเรียนที่ลา</div><div class="text-sm">พิมพ์ชื่อ/นามสกุล/เลขที่ หรือใช้แท็บ “เลือกจากห้อง”</div></div>`;return;}
+  const m=maps(),done=this.leaveSet();
+  const res=DB.students.filter(s=>stuMatch(s,m.cls.get(s.classId),q)).sort((a,b)=>clsSort(m.cls.get(a.classId)||{},m.cls.get(b.classId)||{})||a.no-b.no);
+  paginate(box,res,part=>part.map(s=>`<div class="pick-row fade-in">${avatar(s)}<div class="flex-1 min-w-0"><div class="font-semibold truncate">${esc(stuName(s))}</div><div class="text-xs muted">${esc(clsLabel(m.cls.get(s.classId)))} · เลขที่ ${s.no}${s.code?' · รหัส '+esc(s.code):''}</div></div><div class="flex flex-wrap items-center justify-end gap-1.5">${this.pickBtn(s,done.get(s.id))}</div></div>`).join(''),{pagerBox:$('#lrResultsPg'),sig:q+'|'+S.lr.date,empty:emptyState('ไม่พบนักเรียนที่ค้นหา','ph-user-circle-minus')});
+},
+grid(){
+  const box=$('#lrGrid');if(!box)return;const done=this.leaveSet();
+  const list=stuOf(S.lr.cls).sort((a,b)=>a.no-b.no);
+  box.innerHTML=list.length?list.map(s=>{const l=done.get(s.id);return `<button class="room-tile ${l?'done':''}" data-act="${l?'unrec-leave':'rec-leave'}" data-id="${s.id}"><span class="no">${s.no}</span><span class="nm">${esc((s.prefix||'')+s.first)}<br><small>${esc(s.last)}</small></span>${l?`<span class="tm" style="color:${ltOf(l.type).c}"><i class="ph-fill ${ltOf(l.type).icon}"></i> ${ltOf(l.type).short}</span>`:''}</button>`;}).join(''):`<div class="col-span-full">${emptyState('ไม่มีนักเรียนในห้องนี้')}</div>`;
+},
+list(){
+  const L=leavesOn(S.lr.date).map(enrich).filter(x=>x.s).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  $('#lrCount').textContent=L.length+' คน';$('#lrListDate').textContent=thDateLong(S.lr.date);
+  paginate($('#lrList'),L,part=>part.map(x=>`<div class="list-item">${avatar(x.s)}<div class="min-w-0 flex-1"><div class="font-semibold truncate text-[15px]">${stuLink(x.s)}</div><div class="text-xs muted truncate">${esc(clsLabel(x.c))} · เลขที่ ${x.s.no}</div><div class="mt-1 flex items-center gap-1.5 min-w-0">${ltBadge(x.type)}<span class="text-xs truncate">${esc(x.reason||'-')}</span></div></div>${leaveActs(x)}</div>`).join(''),{pagerBox:$('#lrListPg'),sig:S.lr.date,empty:emptyState('ยังไม่มีนักเรียนลาในวันนี้','ph-smiley')});
+},
+update(){if(!$('#lrList'))return;this.list();S.lr.tab==='search'?this.results():this.grid();}
+};
+async function recordLeave(sid){
+  const r=S.lr,s=maps().stu.get(sid);if(!s)return;
+  r.reason=$('#lrReason')?.value??r.reason;r.note=$('#lrNote')?.value??r.note;r.teacher=$('#lrTeacher')?.value??r.teacher;
+  const reason=r.reason.trim();
+  if(!reason){$('#lrReason')?.focus();return alertBox('warning','กรุณาระบุเหตุผลการลา','พิมพ์เหตุผล หรือแตะตัวเลือกใต้ช่อง “เหตุผลการลา” ก่อนบันทึก');}
+  if(!isAdmin&&!r.teacher){$('#lrTeacher')?.focus();return alertBox('warning','กรุณาเลือกผู้บันทึก','เลือกชื่อของคุณในช่อง “ผู้บันทึก” ก่อนบันทึกการลา');}
+  const days=leaveDays(r.date,r.to);
+  const have=new Set(DB.leaves.filter(l=>l.studentId===sid).map(l=>l.date)),todo=days.filter(d=>!have.has(d));
+  if(!todo.length)return alertBox('info','บันทึกไว้แล้ว',`${esc(stuName(s))} มีบันทึกการลาในวันที่เลือกแล้ว`);
+  await withLoading(()=>{const now=Date.now();todo.forEach(d=>{const id=uid();DB.leaves.push({id,studentId:sid,date:d,type:r.type,reason,teacherId:r.teacher,note:r.note.trim(),createdAt:now});if(!isAdmin)markMine(id,d);});saveDB();},'กำลังบันทึกการลา...',350);
+  toast('success',`บันทึก${ltOf(r.type).label} ${stuName(s)}${todo.length>1?` ${todo.length} วัน`:''}${todo.length<days.length?` (ข้าม ${days.length-todo.length} วันที่บันทึกไว้แล้ว)`:''}`);afterChange();
+}
+function leaveForm(id){
+  const l=DB.leaves.find(x=>x.id===id);if(!l||!canUndo(id))return;const x=enrich(l);
+  openModal({title:'แก้ไขข้อมูลการลา',icon:'ph-pencil-simple',color:'var(--g-leave)',body:`
+    <div class="flex items-center gap-3 p-3 rounded-2xl mb-4" style="background:var(--hover)">${avatar(x.s)}<div><div class="font-semibold">${esc(stuName(x.s))}</div><div class="text-xs muted">${esc(clsLabel(x.c))} · เลขที่ ${x.s?.no??'-'}</div></div></div>
+    <div class="grid grid-cols-2 gap-4">
+      ${field('วันที่ลา',`<input type="date" name="date" class="input" required value="${l.date}">`)}
+      ${field('ประเภทการลา',`<select name="type" class="input">${Object.entries(LEAVE_TYPES).map(([k,t])=>`<option value="${k}" ${k===l.type?'selected':''}>${t.label}</option>`).join('')}</select>`)}
+      ${field('เหตุผลการลา *',`<input name="reason" class="input" required maxlength="200" list="lfHints" value="${esc(l.reason||'')}"><datalist id="lfHints">${[...LEAVE_HINTS.sick,...LEAVE_HINTS.personal].map(h=>`<option value="${esc(h)}">`).join('')}</datalist>`,'col-span-2')}
+      ${field('ผู้บันทึก',`<select name="teacherId" class="input">${teacherOpts(l.teacherId)}</select>`,'col-span-2 sm:col-span-1')}
+      ${field('หมายเหตุ',`<input name="note" class="input" maxlength="200" value="${esc(l.note||'')}">`,'col-span-2 sm:col-span-1')}
+    </div>`,
+    onSubmit:async d=>{const reason=d.reason.trim();if(!reason){toast('warning','กรุณาระบุเหตุผลการลา');return false;}
+      if(DB.leaves.some(z=>z.id!==id&&z.studentId===l.studentId&&z.date===d.date)){toast('warning',`มีบันทึกการลาของนักเรียนคนนี้วันที่ ${thDate(d.date)} แล้ว`);return false;}
+      await withLoading(()=>{Object.assign(l,{date:d.date,type:d.type,reason,teacherId:d.teacherId,note:d.note.trim()});saveDB();},'กำลังบันทึกการแก้ไข...');toast('success','แก้ไขข้อมูลการลาเรียบร้อย');afterChange();}});
+}
+async function delLeave(id){
+  const l=DB.leaves.find(x=>x.id===id);if(!l||!canUndo(id))return;const x=enrich(l);
+  if(!await confirmBox('ลบรายการลานี้?',`<b>${esc(stuName(x.s))}</b><br>${ltOf(l.type).label} ${thDate(l.date)}<br><span class="text-sm">ไม่สามารถกู้คืนได้</span>`,{ok:'ลบรายการ'}))return;
+  await withLoading(()=>{DB.leaves=DB.leaves.filter(z=>z.id!==id);saveDB();},'กำลังลบข้อมูล...');S.ldSel.delete(id);toast('success','ลบรายการเรียบร้อย');afterChange();
+}
+// ลบบันทึกการลาหลายรายการพร้อมกัน (ผู้ดูแล)
+async function delLeaves(ids,title){
+  if(!isAdmin)return;
+  const set=new Set(ids),L=DB.leaves.filter(l=>set.has(l.id));if(!L.length)return toast('info','ยังไม่ได้เลือกรายการ');
+  const names=L.slice(0,5).map(l=>esc(stuName(enrich(l).s))).join(', ')+(L.length>5?` และอีก ${L.length-5} คน`:'');
+  if(!await confirmBox(title,`จะลบบันทึกการลา <b>${L.length} รายการ</b> ของ${thDateLong(S.ld.date)}<br><span class="text-sm muted">${names}</span><br><b class="text-sm">ไม่สามารถกู้คืนได้</b>`,{ok:`ลบ ${L.length} รายการ`}))return;
+  await withLoading(()=>{DB.leaves=DB.leaves.filter(l=>!set.has(l.id));saveDB();},'กำลังลบข้อมูล...');
+  ids.forEach(id=>S.ldSel.delete(id));toast('success',`ลบ ${L.length} รายการเรียบร้อย`);afterChange();
+}
+const leaveCsvRows=L=>[['วันที่','ระดับชั้น','ห้อง','เลขที่','รหัส','ชื่อ-สกุล','ประเภทการลา','เหตุผล','หมายเหตุ','ผู้บันทึก'],...L.map(x=>[x.date,x.c?.level,x.c?.room,x.s?.no,x.s?.code,stuName(x.s),ltOf(x.type).label,x.reason,x.note,tName(x.t)])];
+
+/* ---------- L3) รายงานการลารายวัน ---------- */
+PAGES['leave-daily']={
+html(){
+  const r=S.ld,A=leavesOn(r.date).map(enrich).filter(x=>x.s&&x.c),tc=typeCount(A),nStu=DB.students.length;
+  const units=levels().map(l=>{const ids=new Set(DB.classes.filter(c=>c.level===l).map(c=>c.id)),U=A.filter(x=>x.c.level===l);return{l,stu:DB.students.filter(s=>ids.has(s.classId)).length,n:U.length,...typeCount(U)};});
+  this.A=A;this.lvK=units.map(u=>u.l);
+  return `${printHead('รายงานนักเรียนลาประจำ'+thDateLong(r.date))}
+  <div class="card p-4 mb-5 no-print"><div class="flex flex-wrap items-end gap-3">
+    <div><label class="label">วันที่</label>${dateNav('ldDate',r.date)}</div>
+    <div class="w-28"><label class="label">ระดับชั้น</label><select id="ldLevel" class="input !h-10"><option value="">ทั้งหมด</option>${levels().map(l=>`<option ${l===r.level?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
+    <div class="w-24"><label class="label">ห้อง</label><select id="ldRoom" class="input !h-10">${roomOpts(r.level,r.room)}</select></div>
+    <div class="w-28"><label class="label">ประเภท</label><select id="ldType" class="input !h-10"><option value="">ทั้งหมด</option>${Object.entries(LEAVE_TYPES).map(([k,t])=>`<option value="${k}" ${k===r.type?'selected':''}>${t.label}</option>`).join('')}</select></div>
+    <div class="flex-1 min-w-[180px]"><label class="label">ค้นหา</label><div class="relative"><i class="ph ph-magnifying-glass in-ic"></i><input id="ldQ" class="input !h-10 pl-10" placeholder="ชื่อ / นามสกุล / เลขที่ / เหตุผล" value="${esc(r.q)}"></div></div>
+    <div class="flex gap-2"><button class="btn btn-ghost !h-10" data-act="print"><i class="ph ph-printer text-lg"></i><span class="hidden sm:inline">พิมพ์</span></button><button class="btn btn-soft !h-10" data-act="csv-ld"><i class="ph ph-file-csv text-lg"></i><span class="hidden sm:inline">ส่งออก CSV</span></button></div>
+  </div></div>
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-5 stagger">
+    ${statCard('ph-calendar-x','ลาทั้งหมด',A.length,'คน · '+thDate(r.date),'#8b5cf6')}
+    ${statCard(LEAVE_TYPES.sick.icon,'ลาป่วย',tc.sick,'คน',LEAVE_TYPES.sick.c)}
+    ${statCard(LEAVE_TYPES.personal.icon,'ลากิจ',tc.personal,'คน',LEAVE_TYPES.personal.c)}
+    ${statCard('ph-percent','ร้อยละของนักเรียน',nStu?(A.length/nStu*100).toFixed(2):0,`จากนักเรียน ${fmt(nStu)} คน`,'#0ea5e9',2)}
+  </div>
+  <div class="grid lg:grid-cols-3 gap-5 mb-5">
+    <div class="card p-5 lg:col-span-2">${cardHead('ph-table','สรุปตามระดับชั้น',thDateLong(r.date))}
+      <div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>ระดับชั้น</th><th class="text-center">นักเรียน</th><th class="text-center">ลาป่วย</th><th class="text-center">ลากิจ</th><th class="text-center">รวม</th><th>ร้อยละ</th></tr></thead><tbody>
+      ${units.length?units.map(u=>`<tr><td class="font-semibold">${esc(u.l)}</td><td class="text-center tabular-nums">${u.stu}</td><td class="text-center tabular-nums">${u.sick||'<span class="muted">0</span>'}</td><td class="text-center tabular-nums">${u.personal||'<span class="muted">0</span>'}</td><td class="text-center">${u.n?`<span class="badge" style="--c:var(--g-leave)">${u.n} คน</span>`:'<span class="muted">0</span>'}</td><td>${pctBar(u.n,u.stu)}</td></tr>`).join(''):`<tr><td colspan="6">${emptyState('ยังไม่มีชั้นเรียน')}</td></tr>`}</tbody>
+      <tfoot><tr><td>รวมทั้งหมด</td><td class="text-center">${nStu}</td><td class="text-center">${tc.sick}</td><td class="text-center">${tc.personal}</td><td class="text-center">${A.length}</td><td>${pctBar(A.length,nStu)}</td></tr></tfoot></table></div></div>
+    <div class="card p-5">${cardHead('ph-chart-bar','จำนวนนักเรียนลาตามระดับชั้น')}${chartBox('cLdLevel','h-72')}</div>
+  </div>
+  <div class="card p-5">
+    <div class="flex flex-wrap items-center gap-2 mb-4"><div class="ch-ic"><i class="ph-duotone ph-list-checks"></i></div><div><div class="font-bold text-lg leading-tight">รายชื่อนักเรียนที่ลา</div><div class="text-xs muted">${thDateLong(r.date)}</div></div><span class="badge ml-auto" style="--c:var(--g-leave)" id="ldCount">0 คน</span></div>
+    ${isAdmin?`<div id="ldBulk" class="no-print flex flex-wrap items-center gap-2 mb-3 p-2.5 rounded-2xl" style="background:var(--hover)">
+      <label class="flex items-center gap-2 text-sm font-semibold cursor-pointer select-none pl-1"><input type="checkbox" class="chk" id="ldAll2" aria-label="เลือกทั้งหมด"><span id="ldSelTxt">เลือกทั้งหมด</span></label>
+      <div class="ml-auto flex flex-wrap gap-2">
+        <button class="btn btn-ghost btn-sm hidden" data-act="ld-clear-sel" id="ldClearSel"><i class="ph ph-x"></i>ยกเลิกการเลือก</button>
+        <button class="btn btn-danger btn-sm" data-act="ld-del-sel" id="ldDelSel" disabled><i class="ph ph-trash"></i>ลบที่เลือก</button>
+        <button class="btn btn-ghost btn-sm" data-act="ld-del-all" id="ldDelAll" style="color:#ef4444"><i class="ph ph-trash-simple"></i>ลบทั้งหมด</button>
+      </div></div>`:''}
+    <div class="tbl-wrap"><table class="tbl"><thead><tr>${isAdmin?'<th class="no-print !pr-0 w-10"><input type="checkbox" class="chk" id="ldAll" title="เลือกทั้งหมด"></th>':''}<th>#</th><th>ระดับชั้น</th><th>ห้อง</th><th>เลขที่</th><th>ชื่อ-สกุล</th><th>ประเภท</th><th>เหตุผล</th><th>ผู้บันทึก</th><th class="text-right no-print">จัดการ</th></tr></thead><tbody id="ldBody"></tbody></table></div>
+  </div>`;},
+mount(){
+  bindDateNav('ldDate','day',v=>{S.ld.date=v;refresh(true);});
+  $('#ldLevel').onchange=e=>{S.ld.level=e.target.value;S.ld.room='';$('#ldRoom').innerHTML=roomOpts(S.ld.level,'');this.fill();};
+  $('#ldRoom').onchange=e=>{S.ld.room=e.target.value;this.fill();};
+  $('#ldType').onchange=e=>{S.ld.type=e.target.value;this.fill();};
+  $('#ldQ').oninput=e=>{S.ld.q=e.target.value;this.fill();};
+  if(isAdmin){
+    $('#ldBody').addEventListener('change',e=>{const c=e.target.closest('.ld-chk');if(!c)return;c.checked?S.ldSel.add(c.dataset.id):S.ldSel.delete(c.dataset.id);c.closest('tr').classList.toggle('row-sel',c.checked);this.selUI();});
+    const all=e=>{const ids=this.rows().map(x=>x.id);if(e.target.checked)ids.forEach(id=>S.ldSel.add(id));else S.ldSel.clear();
+      $$('#ldBody .ld-chk').forEach(c=>{c.checked=S.ldSel.has(c.dataset.id);c.closest('tr').classList.toggle('row-sel',c.checked);});this.selUI();};
+    $('#ldAll').onchange=all;$('#ldAll2').onchange=all;
+  }
+  mkChart('cLdLevel',()=>stackCfg(this.lvK,typeSets(this.lvK,this.A,x=>x.c.level)));
+  this.fill();
+},
+selUI(){if(!isAdmin||!$('#ldBulk'))return;
+  const ids=this.rows().map(x=>x.id),n=ids.filter(id=>S.ldSel.has(id)).length,all=ids.length>0&&n===ids.length;
+  for(const el of [$('#ldAll'),$('#ldAll2')]){el.checked=all;el.indeterminate=n>0&&!all;el.disabled=!ids.length;}
+  $('#ldSelTxt').textContent=n?`เลือกแล้ว ${n} จาก ${ids.length} รายการ`:`เลือกทั้งหมด (${ids.length} รายการ)`;
+  $('#ldDelSel').disabled=!n;$('#ldDelSel').innerHTML=`<i class="ph ph-trash"></i>ลบที่เลือก${n?` (${n})`:''}`;
+  $('#ldClearSel').classList.toggle('hidden',!n);$('#ldDelAll').disabled=!ids.length;
+},
+rows(){const r=S.ld,q=r.q.trim().toLowerCase();return leavesOn(r.date).map(enrich).filter(x=>x.s&&x.c&&(!r.level||x.c.level===r.level)&&(!r.room||x.c.room===r.room)&&(!r.type||x.type===r.type)&&(!q||(stuName(x.s)+' '+x.s.no+' '+(x.s.code||'')+' '+(x.reason||'')).toLowerCase().includes(q))).sort(sortLate);},
+fill(){if(!$('#ldBody'))return;const rows=this.rows();$('#ldCount').textContent=rows.length+' คน';
+  const ids=new Set(rows.map(x=>x.id));for(const id of [...S.ldSel])if(!ids.has(id))S.ldSel.delete(id);
+  lazyRows($('#ldBody'),rows,(x,i)=>`<tr class="${S.ldSel.has(x.id)?'row-sel':''}">${isAdmin?`<td class="no-print !pr-0"><input type="checkbox" class="chk ld-chk" data-id="${x.id}" ${S.ldSel.has(x.id)?'checked':''} aria-label="เลือก ${esc(stuName(x.s))}"></td>`:''}<td class="muted">${i+1}</td><td><span class="badge" style="--c:var(--g-report)">${esc(x.c.level)}</span></td><td>${esc(x.c.room)}</td><td class="tabular-nums">${x.s.no}</td><td><div class="flex items-center gap-2.5">${avatar(x.s,'!w-8 !h-8 !text-sm !rounded-lg')}${stuLink(x.s)}</div></td><td>${ltBadge(x.type)}</td><td>${esc(x.reason||'-')}${x.note?`<div class="text-xs muted">${esc(x.note)}</div>`:''}</td><td class="muted">${esc(tName(x.t))}</td><td class="text-right no-print">${leaveActs(x)}</td></tr>`,isAdmin?10:9,JSON.stringify(S.ld));
+  this.selUI();},
+update(){if(document.activeElement?.id==='ldQ')this.fill();else refresh();}
+};
+
+/* ---------- L4) สรุปการลารายสัปดาห์ ---------- */
+PAGES['leave-weekly']={
+html(){
+  const lv=curLv(),ws=weekStart(S.lw),we=addDays(ws,6),L=leavesIn(ws,we).map(enrich).filter(x=>x.s&&x.c&&inLv(x));
+  const days=[0,1,2,3,4,5,6].map(i=>addDays(ws,i)).filter(d=>isWeekday(d)||L.some(x=>x.date===d));
+  const key=new Map();L.forEach(x=>{const k=unitOf(x)+'|'+x.date;key.set(k,(key.get(k)||0)+1);});
+  const byDay=countBy(L,x=>x.date),uniq=new Set(L.map(x=>x.studentId)).size,tc=typeCount(L);
+  this.L=L;this.days=days;this.rank=leaveRank(L);
+  const rows=lvUnits().map(u=>{let t=0;const cells=days.map(d=>{const n=key.get(u.key+'|'+d)||0;t+=n;return `<td class="text-center tabular-nums">${n?`<span class="badge" style="--c:var(--g-leave)">${n}</span>`:'<span class="muted">-</span>'}</td>`;}).join('');
+    const uc=typeCount(L.filter(x=>unitOf(x)===u.key));return `<tr><td class="whitespace-nowrap">${unitCell(u)}</td>${cells}<td class="text-center font-bold">${t}</td><td>${typeSplit(uc.sick,uc.personal)}</td></tr>`;}).join('');
+  const title=`${thDate(ws,{day:'numeric',month:'short'})} – ${thDate(we)}`;
+  return `${printHead('สรุปการลาของนักเรียนประจำสัปดาห์ '+title+' · '+scopeLabel())}
+  <div class="card p-4 mb-5 no-print"><div class="flex flex-wrap items-end gap-3"><div><label class="label">เลือกวันในสัปดาห์</label>${dateNav('lwDate',S.lw)}</div>${lvSelect('lwLv')}<div class="text-sm"><div class="label">ช่วงสัปดาห์</div><span class="badge" style="--c:var(--primary)"><i class="ph-fill ph-calendar-blank"></i>${title}</span></div><div class="ml-auto"><button class="btn btn-ghost !h-10" data-act="print"><i class="ph ph-printer text-lg"></i>พิมพ์</button></div></div></div>
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-5 stagger">
+    ${statCard('ph-calendar-x','ลาทั้งสัปดาห์',L.length,'วัน · '+scopeLabel(),'#8b5cf6')}
+    ${statCard(LEAVE_TYPES.sick.icon,'ลาป่วย',tc.sick,'วัน',LEAVE_TYPES.sick.c)}
+    ${statCard(LEAVE_TYPES.personal.icon,'ลากิจ',tc.personal,'วัน',LEAVE_TYPES.personal.c)}
+    ${statCard('ph-user-circle','จำนวนนักเรียน',uniq,'คน (ไม่นับซ้ำ)','#0ea5e9')}
+  </div>
+  <div class="grid lg:grid-cols-3 gap-5 mb-5">
+    <div class="card p-5 lg:col-span-2">${cardHead('ph-table',lv?`สรุปรายห้องรายวัน · ${esc(lv)}`:'สรุปรายระดับชั้นรายวัน',title)}${lvHint()}
+      <div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>${unitHead()}</th>${days.map(d=>`<th class="text-center">${TH_DS[parseISO(d).getDay()]} ${parseISO(d).getDate()}</th>`).join('')}<th class="text-center">รวม</th><th>ประเภท</th></tr></thead><tbody>${rows||`<tr><td colspan="${days.length+3}">${emptyState()}</td></tr>`}</tbody>
+      <tfoot><tr><td>รวม</td>${days.map(d=>`<td class="text-center">${byDay.get(d)||0}</td>`).join('')}<td class="text-center">${L.length}</td><td>${typeSplit(tc.sick,tc.personal)}</td></tr></tfoot></table></div></div>
+    <div class="card p-5">${cardHead('ph-chart-bar','จำนวนนักเรียนลารายวัน')}${chartBox('cLw','h-72')}</div>
+  </div>
+  <div class="card p-5">${cardHead('ph-users-three','รายชื่อนักเรียนที่ลาในสัปดาห์นี้ · '+scopeLabel(),'เรียงตามจำนวนวัน · ชี้ที่วันเพื่อดูเหตุผล',`<span class="badge" style="--c:var(--g-leave)">${uniq} คน</span>`)}
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>ชื่อ-สกุล</th><th>ชั้น/ห้อง</th><th>วันที่ลา</th><th class="text-center">จำนวน</th></tr></thead><tbody id="lwBody"></tbody></table></div></div>`;},
+mount(){bindDateNav('lwDate','week',v=>{S.lw=v;refresh(true);});bindLv('lwLv');
+  mkChart('cLw',()=>stackCfg(this.days.map(d=>TH_DAYS[parseISO(d).getDay()]),typeSets(this.days,this.L,x=>x.date)));
+  lazyRows($('#lwBody'),this.rank,(x,i)=>lvStuRow(x,i,`<td><div class="flex flex-wrap gap-1">${x.list.sort((a,b)=>a.date.localeCompare(b.date)).map(l=>`<span class="badge" style="--c:${ltOf(l.type).c}" title="${thDate(l.date)} · ${esc(l.reason||'-')}">${TH_DS[parseISO(l.date).getDay()]} ${ltOf(l.type).short}</span>`).join('')}</div></td><td class="text-center">${leaveCountBadge(x.n)}</td>`),5);}
+};
+
+/* ---------- L5) สรุปการลารายเดือน ---------- */
+PAGES['leave-monthly']={
+html(){
+  const ym=S.lm,[y,m]=ym.split('-').map(Number),last=new Date(y,m,0).getDate(),start=`${ym}-01`,end=`${ym}-${pad(last)}`;
+  const lv=curLv(),L=leavesIn(start,end).map(enrich).filter(x=>x.s&&x.c&&inLv(x)),tc=typeCount(L);
+  this.rank=leaveRank(L);this.L=L;this.last=last;this.ym=ym;
+  const watch=this.rank.filter(x=>x.n>=LEAVE_WATCH).length;
+  const uU=new Map();L.forEach(x=>{const k=unitOf(x);if(!uU.has(k))uU.set(k,[]);uU.get(k).push(x);});
+  const crow=lvUnits().map(c=>{const U=uU.get(c.key)||[],uc=typeCount(U),u=new Set(U.map(x=>x.studentId)).size;return `<tr><td class="whitespace-nowrap">${unitCell(c)}</td><td class="text-center">${c.stu}</td><td class="text-center tabular-nums">${uc.sick||'<span class="muted">0</span>'}</td><td class="text-center tabular-nums">${uc.personal||'<span class="muted">0</span>'}</td><td class="text-center">${U.length?`<span class="badge" style="--c:var(--g-leave)">${U.length}</span>`:'<span class="muted">0</span>'}</td><td class="text-center">${u}</td><td>${pctBar(u,c.stu)}</td></tr>`;}).join('');
+  return `${printHead('สรุปการลาของนักเรียนประจำเดือน'+thMonth(ym)+' · '+scopeLabel())}
+  <div class="card p-4 mb-5 no-print"><div class="flex flex-wrap items-end gap-3"><div><label class="label">เดือน</label>${dateNav('lmMonth',ym,'month')}</div>${lvSelect('lmLv')}<div class="text-sm"><div class="label">เดือนที่เลือก</div><span class="badge" style="--c:var(--primary)"><i class="ph-fill ph-calendar"></i>${thMonth(ym)}</span></div><div class="ml-auto flex gap-2"><button class="btn btn-ghost !h-10" data-act="print"><i class="ph ph-printer text-lg"></i>พิมพ์</button><button class="btn btn-soft !h-10" data-act="csv-lm"><i class="ph ph-file-csv text-lg"></i>CSV</button></div></div></div>
+  <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4 mb-5 stagger">
+    ${statCard('ph-calendar-x','ลาทั้งเดือน',L.length,'วัน · '+scopeLabel(),'#8b5cf6')}
+    ${statCard(LEAVE_TYPES.sick.icon,'ลาป่วย',tc.sick,'วัน',LEAVE_TYPES.sick.c)}
+    ${statCard(LEAVE_TYPES.personal.icon,'ลากิจ',tc.personal,'วัน',LEAVE_TYPES.personal.c)}
+    ${statCard('ph-user-circle','จำนวนนักเรียน',this.rank.length,'คน (ไม่นับซ้ำ)','#0ea5e9')}
+    ${statCard('ph-warning-circle','ลาบ่อย',watch,`ลา ≥ ${LEAVE_WATCH} วัน/เดือน`,'#ef4444')}
+  </div>
+  <div class="grid lg:grid-cols-3 gap-5 mb-5">
+    <div class="card p-5 lg:col-span-2">${cardHead('ph-chart-bar','จำนวนนักเรียนลารายวัน',thMonth(ym))}${chartBox('cLmDay','h-72')}</div>
+    <div class="card p-5">${cardHead('ph-clipboard-text','เหตุผลการลาที่พบบ่อย')}${L.length?chartBox('cLmReason','h-72'):emptyState()}</div>
+  </div>
+  <div class="grid lg:grid-cols-5 gap-5">
+    <div class="card p-5 lg:col-span-2">${cardHead('ph-buildings',lv?`สรุปรายห้อง · ${esc(lv)}`:'สรุปตามระดับชั้น')}${lvHint()}
+      <div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>${unitHead()}</th><th class="text-center">นักเรียน</th><th class="text-center">ป่วย</th><th class="text-center">กิจ</th><th class="text-center">รวม (วัน)</th><th class="text-center">คน</th><th>ร้อยละ (คน)</th></tr></thead><tbody>${crow||`<tr><td colspan="7">${emptyState()}</td></tr>`}</tbody></table></div></div>
+    <div class="card p-5 lg:col-span-3">${cardHead('ph-ranking','อันดับนักเรียนที่ลาในเดือนนี้',scopeLabel(),`<span class="badge" style="--c:#ef4444"><i class="ph-fill ph-warning"></i>ลาบ่อย ${watch} คน</span>`)}
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>ชื่อ-สกุล</th><th>ชั้น/ห้อง</th><th class="text-center">ลาป่วย</th><th class="text-center">ลากิจ</th><th class="text-center">รวม</th><th>ล่าสุด</th></tr></thead><tbody id="lmBody"></tbody></table></div></div>
+  </div>`;},
+mount(){bindDateNav('lmMonth','month',v=>{S.lm=v;refresh(true);});bindLv('lmLv');
+  const days=[...Array(this.last)].map((_,i)=>`${this.ym}-${pad(i+1)}`);
+  mkChart('cLmDay',()=>stackCfg(days.map(d=>parseISO(d).getDate()),typeSets(days,this.L,x=>x.date)));
+  mkChart('cLmReason',()=>reasonBars(this.L));
+  lazyRows($('#lmBody'),this.rank,(x,i)=>lvStuRow(x,i,`<td class="text-center tabular-nums">${x.sick||'<span class="muted">0</span>'}</td><td class="text-center tabular-nums">${x.personal||'<span class="muted">0</span>'}</td><td class="text-center">${leaveCountBadge(x.n)}</td><td class="muted text-sm">${thDate(x.last)}</td>`),7);}
 };
 
 /* ---------- 7) Students ---------- */
@@ -1564,16 +1946,18 @@ function processLogo(file){return new Promise((res,rej)=>{const fr=new FileReade
 /* ---------- 13) Backup ---------- */
 PAGES.backup={
 html(){const size=new Blob([localStorage.getItem(KEY)||'']).size;const box=(ic,c,t,s,btn)=>`<div class="card p-5 hover-lift flex flex-col"><div class="flex items-start gap-3"><div class="stat-ic" style="--c:${c}"><i class="ph-duotone ${ic}"></i></div><div class="flex-1"><div class="font-bold">${t}</div><div class="text-sm muted mt-0.5">${s}</div></div></div><div class="mt-4 flex gap-2 flex-wrap">${btn}</div></div>`;
-  return `<div class="grid grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4 mb-5 stagger">
-    ${statCard('ph-student','นักเรียน',DB.students.length,'คน','#6366f1')}${statCard('ph-chalkboard-teacher','ครู',DB.teachers.length,'คน','#10b981')}${statCard('ph-buildings','ห้องเรียน',DB.classes.length,'ห้อง','#f59e0b')}${statCard('ph-alarm','บันทึกมาสาย',DB.lates.length,'รายการ','#f43f5e')}${statCard('ph-hard-drives','ขนาดข้อมูล',(size/1024).toFixed(1),'KB (เบราว์เซอร์นี้)','#0ea5e9',1)}
+  return `<div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 md:gap-4 mb-5 stagger">
+    ${statCard('ph-student','นักเรียน',DB.students.length,'คน','#6366f1')}${statCard('ph-chalkboard-teacher','ครู',DB.teachers.length,'คน','#10b981')}${statCard('ph-buildings','ห้องเรียน',DB.classes.length,'ห้อง','#f59e0b')}${statCard('ph-alarm','บันทึกมาสาย',DB.lates.length,'รายการ','#f43f5e')}${statCard('ph-first-aid-kit','บันทึกการลา',DB.leaves.length,'รายการ','#8b5cf6')}${statCard('ph-hard-drives','ขนาดข้อมูล',(size/1024).toFixed(1),'KB (เบราว์เซอร์นี้)','#0ea5e9',1)}
   </div>
   <div class="card p-4 mb-5 flex items-start gap-3" style="border-color:color-mix(in srgb,#0ea5e9 40%,transparent)"><i class="ph-duotone ph-info text-2xl" style="color:#0ea5e9"></i><div class="text-sm">ข้อมูลทั้งหมดถูกเก็บไว้ในเบราว์เซอร์ของเครื่องนี้ ควร <b>สำรองข้อมูลเป็นไฟล์ JSON</b> อย่างสม่ำเสมอ และใช้ไฟล์เดียวกันนำเข้าเมื่อต้องการย้ายไปใช้เครื่องอื่น</div></div>
   <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
     ${box('ph-download-simple','#10b981','สำรองข้อมูล (JSON)','ดาวน์โหลดข้อมูลทั้งหมด รวมการตั้งค่าธีมและโลโก้',`<button class="btn btn-primary btn-sm" data-act="export-json"><i class="ph ph-download-simple"></i>ดาวน์โหลดไฟล์สำรอง</button>`)}
     ${box('ph-upload-simple','#6366f1','นำเข้าข้อมูล (JSON)','กู้คืนจากไฟล์สำรอง ข้อมูลปัจจุบันจะถูกแทนที่',`<button class="btn btn-soft btn-sm" data-act="import-json"><i class="ph ph-upload-simple"></i>เลือกไฟล์</button>`)}
     ${box('ph-file-csv','#0ea5e9','ส่งออกการมาสายทั้งหมด (CSV)','เปิดด้วย Excel / Google Sheets ได้ทันที',`<button class="btn btn-soft btn-sm" data-act="csv-all"><i class="ph ph-file-csv"></i>ส่งออก CSV</button>`)}
+    ${box('ph-file-csv','#8b5cf6','ส่งออกการลาทั้งหมด (CSV)','ลาป่วย/ลากิจ พร้อมเหตุผล เปิดด้วย Excel / Google Sheets ได้',`<button class="btn btn-soft btn-sm" data-act="csv-leaves-all"><i class="ph ph-file-csv"></i>ส่งออก CSV</button>`)}
     ${typeof ROSTER!=='undefined'?box('ph-users-three','#0ea5e9',`นำเข้ารายชื่อนักเรียน ปีการศึกษา ${ROSTER.year}`,`จากทะเบียนนักเรียน (Google Sheets) ${fmt(rosterCount())} คน ${ROSTER.classes.length} ห้อง พร้อมครูที่ปรึกษา · อัปเดตนักเรียนที่มีอยู่ บันทึกมาสายเดิมยังอยู่`,`<button class="btn btn-primary btn-sm" data-act="load-roster"><i class="ph ph-users-three"></i>นำเข้ารายชื่อ</button>`):''}
     ${box('ph-broom','#f59e0b','ล้างข้อมูลการมาสาย','ลบเฉพาะบันทึกการมาสายทั้งหมด (นักเรียน/ครู/ห้องยังอยู่)',`<button class="btn btn-ghost btn-sm" data-act="clear-lates"><i class="ph ph-broom"></i>ล้างบันทึกมาสาย</button>`)}
+    ${box('ph-broom','#8b5cf6','ล้างข้อมูลการลา','ลบเฉพาะบันทึกการลาทั้งหมด (การมาสายและข้อมูลอื่นยังอยู่)',`<button class="btn btn-ghost btn-sm" data-act="clear-leaves"><i class="ph ph-broom"></i>ล้างบันทึกการลา</button>`)}
     ${box('ph-trash','#ef4444','เริ่มต้นระบบใหม่','ลบข้อมูลทั้งหมด (คงการตั้งค่าธีม โลโก้ และชื่อโรงเรียนไว้)',`<button class="btn btn-danger btn-sm" data-act="reset-all"><i class="ph ph-trash"></i>ลบข้อมูลทั้งหมด</button>`)}
   </div>`;}
 };
@@ -1610,20 +1994,36 @@ function openLogin(){
 async function doLogout(){
   closeSheet();
   if(!await confirmBox('ออกจากระบบ?',isAdmin?'คุณต้องการออกจากระบบผู้ดูแลใช่หรือไม่':'เครื่องนี้จะต้องเข้าสู่ระบบใหม่ในครั้งถัดไป',{icon:'question',ok:'ออกจากระบบ'}))return;
-  if(GS.on){showLoader('กำลังออกจากระบบ...');await gsIdle();gsDrop(isAdmin?TKA:TKT);location.reload();return;} // ผู้ดูแลออก → กลับเป็นโหมดครู (ถ้าเครื่องนี้เข้าแบบครูไว้) หรือหน้าเข้าสู่ระบบ
+  if(GS.on){showLoader('กำลังออกจากระบบ...');await gsIdle();gsDrop(isAdmin?TKA:TKT);if(!gsTok())gsCacheClear();location.reload();return;} // ผู้ดูแลออก → กลับเป็นโหมดครู (ถ้าเครื่องนี้เข้าแบบครูไว้) หรือหน้าเข้าสู่ระบบ
   await withLoading(()=>{localStorage.removeItem(AUTHK);sessionStorage.removeItem(AUTHK);isAdmin=false;},'กำลังออกจากระบบ...');
   renderShell();toast('success','ออกจากระบบเรียบร้อย');
   const f=findItem(current);if(f&&(f.g.admin||f.i.admin))location.hash='#dashboard';else navigate();
 }
-function viewStudent(id){
+function viewStudent(id,tab){
   const m=maps(),s=m.stu.get(id);if(!s)return;const c=m.cls.get(s.classId),R=termRange();
   const L=DB.lates.filter(l=>l.studentId===id).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)).map(enrich);
-  const inT=L.filter(l=>l.date>=R.start&&l.date<=R.end).length,avg=L.length?L.reduce((a,x)=>a+lateMins(x.time),0)/L.length:0;
-  openModal({title:'ประวัติการมาสาย',icon:'ph-identification-card',color:'var(--g-report)',hideFooter:true,size:'sm:max-w-xl',body:`
+  const V=DB.leaves.filter(l=>l.studentId===id).sort((a,b)=>b.date.localeCompare(a.date)).map(enrich);
+  tab=tab||(L.length||!V.length?'late':'leave');
+  const mini=arr=>`<div class="grid grid-cols-3 gap-3 mb-5">${arr.map(([l,v,c])=>`<div class="rounded-2xl p-3 text-center" style="background:color-mix(in srgb,${c} 10%,transparent)"><div class="text-2xl font-extrabold" style="color:${c}">${v}</div><div class="text-[11px] muted truncate">${l}</div></div>`).join('')}</div>`;
+  const dayBox=d=>`<div class="w-11 text-center shrink-0"><div class="text-lg font-extrabold leading-none">${parseISO(d).getDate()}</div><div class="text-[11px] muted">${thDate(d,{month:'short',year:'2-digit'})}</div></div>`;
+  openModal({title:'ประวัตินักเรียน',icon:'ph-identification-card',color:'var(--g-report)',hideFooter:true,size:'sm:max-w-xl',body:`
     <div class="flex items-center gap-4 mb-5">${avatar(s,'!w-16 !h-16 !text-2xl !rounded-2xl')}<div class="min-w-0"><div class="font-bold text-xl truncate">${esc(stuName(s))}</div><div class="flex flex-wrap gap-1.5 mt-1"><span class="badge" style="--c:var(--g-report)">${esc(clsLabel(c))}</span><span class="badge" style="--c:#64748b">เลขที่ ${s.no}</span>${s.code?`<span class="badge" style="--c:#64748b">รหัส ${esc(s.code)}</span>`:''}</div><div class="text-xs muted mt-1">ครูที่ปรึกษา: ${esc(advisorsOf(c,m).map(tName).join(', ')||'-')}</div></div></div>
-    <div class="grid grid-cols-3 gap-3 mb-5">${[['ทั้งหมด',L.length,'#f43f5e'],[R.label,inT,'#0ea5e9'],['สายเฉลี่ย (นาที)',avg.toFixed(1),'#f59e0b']].map(([l,v,c])=>`<div class="rounded-2xl p-3 text-center" style="background:color-mix(in srgb,${c} 10%,transparent)"><div class="text-2xl font-extrabold" style="color:${c}">${v}</div><div class="text-[11px] muted truncate">${l}</div></div>`).join('')}</div>
-    <div class="space-y-1" id="vsList"></div><div id="vsPager"></div>`});
-  paginate($('#vsList'),L,part=>part.map(x=>`<div class="list-item border" style="border-color:var(--border)"><div class="w-11 text-center shrink-0"><div class="text-lg font-extrabold leading-none">${parseISO(x.date).getDate()}</div><div class="text-[11px] muted">${thDate(x.date,{month:'short',year:'2-digit'})}</div></div><div class="flex-1 min-w-0"><div class="font-semibold">${x.time} น. <span class="text-xs muted font-normal">(${TH_DAYS[parseISO(x.date).getDay()]})</span></div><div class="text-xs muted truncate">${esc(x.reason||'-')}${x.note?' · '+esc(x.note):''} · ผู้บันทึก ${esc(tName(x.t))}</div></div>${lateBadge(x.time)}</div>`).join(''),{pagerBox:$('#vsPager'),empty:emptyState('ไม่เคยมาสาย 🎉','ph-smiley')});
+    <div class="seg mb-4" id="vsTabs"><button type="button" data-vtab="late"><i class="ph ph-alarm"></i>มาสาย (${L.length})</button><button type="button" data-vtab="leave"><i class="ph ph-first-aid-kit"></i>การลา (${V.length})</button></div>
+    <div id="vsBody"></div>`});
+  const show=t=>{
+    $$('#vsTabs [data-vtab]').forEach(b=>b.classList.toggle('active',b.dataset.vtab===t));
+    const box=$('#vsBody');if(!box)return;
+    if(t==='late'){
+      const inT=L.filter(l=>l.date>=R.start&&l.date<=R.end).length,avg=L.length?L.reduce((a,x)=>a+lateMins(x.time),0)/L.length:0;
+      box.innerHTML=mini([['มาสายทั้งหมด',L.length,'#f43f5e'],[R.label,inT,'#0ea5e9'],['สายเฉลี่ย (นาที)',avg.toFixed(1),'#f59e0b']])+'<div class="space-y-1" id="vsList"></div><div id="vsPager"></div>';
+      paginate($('#vsList'),L,part=>part.map(x=>`<div class="list-item border" style="border-color:var(--border)">${dayBox(x.date)}<div class="flex-1 min-w-0"><div class="font-semibold">${x.time} น. <span class="text-xs muted font-normal">(${TH_DAYS[parseISO(x.date).getDay()]})</span></div><div class="text-xs muted truncate">${esc(x.reason||'-')}${x.note?' · '+esc(x.note):''} · ผู้บันทึก ${esc(tName(x.t))}</div></div>${lateBadge(x.time)}</div>`).join(''),{pagerBox:$('#vsPager'),sig:'late',empty:emptyState('ไม่เคยมาสาย 🎉','ph-smiley')});
+    }else{
+      const tc=typeCount(V),inT=V.filter(l=>l.date>=R.start&&l.date<=R.end).length;
+      box.innerHTML=mini([['ลาทั้งหมด (วัน)',V.length,'#8b5cf6'],['ลาป่วย',tc.sick,LEAVE_TYPES.sick.c],['ลากิจ',tc.personal,LEAVE_TYPES.personal.c]])+`<div class="text-xs muted mb-2">${R.label} ลา ${inT} วัน</div><div class="space-y-1" id="vsList"></div><div id="vsPager"></div>`;
+      paginate($('#vsList'),V,part=>part.map(x=>`<div class="list-item border" style="border-color:var(--border)">${dayBox(x.date)}<div class="flex-1 min-w-0"><div class="font-semibold truncate">${esc(x.reason||'-')} <span class="text-xs muted font-normal">(${TH_DAYS[parseISO(x.date).getDay()]})</span></div><div class="text-xs muted truncate">${x.note?esc(x.note)+' · ':''}ผู้บันทึก ${esc(tName(x.t))}</div></div>${ltBadge(x.type)}</div>`).join(''),{pagerBox:$('#vsPager'),sig:'leave',empty:emptyState('ไม่เคยลา','ph-smiley')});
+    }
+  };
+  $$('#vsTabs [data-vtab]').forEach(b=>b.onclick=()=>show(b.dataset.vtab));show(tab);
 }
 function lateForm(id){
   const l=DB.lates.find(x=>x.id===id);if(!l)return;const x=enrich(l);
@@ -1675,9 +2075,9 @@ function stuForm(id){
   if(!s)form.classId.onchange=()=>{form.no.value=nextNo(form.classId.value);};
 }
 async function delStu(id){
-  const s=DB.students.find(x=>x.id===id);if(!s)return;const n=DB.lates.filter(l=>l.studentId===id).length;
-  if(!await confirmBox('ลบนักเรียน?',`<b>${esc(stuName(s))}</b>${n?`<br>และประวัติการมาสาย ${n} รายการจะถูกลบด้วย`:''}`,{ok:'ลบนักเรียน'}))return;
-  await withLoading(()=>{DB.students=DB.students.filter(x=>x.id!==id);DB.lates=DB.lates.filter(l=>l.studentId!==id);saveDB();},'กำลังลบข้อมูล...');toast('success','ลบข้อมูลนักเรียนเรียบร้อย');afterChange();
+  const s=DB.students.find(x=>x.id===id);if(!s)return;const n=DB.lates.filter(l=>l.studentId===id).length,nl=DB.leaves.filter(l=>l.studentId===id).length;
+  if(!await confirmBox('ลบนักเรียน?',`<b>${esc(stuName(s))}</b>${n||nl?`<br>และประวัติการมาสาย ${n} รายการ การลา ${nl} รายการจะถูกลบด้วย`:''}`,{ok:'ลบนักเรียน'}))return;
+  await withLoading(()=>{DB.students=DB.students.filter(x=>x.id!==id);DB.lates=DB.lates.filter(l=>l.studentId!==id);DB.leaves=DB.leaves.filter(l=>l.studentId!==id);saveDB();},'กำลังลบข้อมูล...');toast('success','ลบข้อมูลนักเรียนเรียบร้อย');afterChange();
 }
 function importStu(){
   const {form}=openModal({title:'นำเข้ารายชื่อนักเรียน',icon:'ph-upload-simple',color:'var(--g-manage)',size:'sm:max-w-2xl',submitText:'นำเข้าข้อมูล',body:`
@@ -1750,9 +2150,9 @@ function clsForm(id){
     await withLoading(()=>{const o={level:lv,room:rm,advisorId:d.advisorId,advisor2Id:d.advisor2Id,plan:d.plan.trim()};if(c)Object.assign(c,o);else DB.classes.push({id:uid(),...o});saveDB();});toast('success',c?'แก้ไขชั้นเรียนเรียบร้อย':'เพิ่มชั้นเรียนเรียบร้อย');afterChange();}});
 }
 async function delCls(id){
-  const c=DB.classes.find(x=>x.id===id);if(!c)return;const st=stuOf(id),ids=new Set(st.map(s=>s.id)),n=DB.lates.filter(l=>ids.has(l.studentId)).length;
-  if(!await confirmBox(`ลบชั้น ${esc(clsLabel(c))}?`,st.length?`นักเรียน <b>${st.length}</b> คน และประวัติมาสาย <b>${n}</b> รายการในห้องนี้จะถูกลบด้วย`:'ไม่สามารถกู้คืนได้',{ok:'ลบชั้นเรียน'}))return;
-  await withLoading(()=>{DB.classes=DB.classes.filter(x=>x.id!==id);DB.students=DB.students.filter(s=>s.classId!==id);DB.lates=DB.lates.filter(l=>!ids.has(l.studentId));saveDB();},'กำลังลบข้อมูล...');toast('success','ลบชั้นเรียนเรียบร้อย');afterChange();
+  const c=DB.classes.find(x=>x.id===id);if(!c)return;const st=stuOf(id),ids=new Set(st.map(s=>s.id)),n=DB.lates.filter(l=>ids.has(l.studentId)).length,nl=DB.leaves.filter(l=>ids.has(l.studentId)).length;
+  if(!await confirmBox(`ลบชั้น ${esc(clsLabel(c))}?`,st.length?`นักเรียน <b>${st.length}</b> คน ประวัติมาสาย <b>${n}</b> รายการ และการลา <b>${nl}</b> รายการในห้องนี้จะถูกลบด้วย`:'ไม่สามารถกู้คืนได้',{ok:'ลบชั้นเรียน'}))return;
+  await withLoading(()=>{DB.classes=DB.classes.filter(x=>x.id!==id);DB.students=DB.students.filter(s=>s.classId!==id);DB.lates=DB.lates.filter(l=>!ids.has(l.studentId));DB.leaves=DB.leaves.filter(l=>!ids.has(l.studentId));saveDB();},'กำลังลบข้อมูล...');toast('success','ลบชั้นเรียนเรียบร้อย');afterChange();
 }
 function termForm(id){
   const t=id?DB.terms.find(x=>x.id===id):null,y=String(new Date().getFullYear()+543);
@@ -1828,18 +2228,32 @@ const ACT={
     let r;await withLoading(()=>{r=applyRoster(DB,demo);applyStaff(DB);saveDB();},'กำลังนำเข้ารายชื่อนักเรียน...',700);S.dash=null;
     alertBox('success','นำเข้ารายชื่อเรียบร้อย',`เพิ่มใหม่ <b>${r.add}</b> คน · อัปเดต <b>${r.upd}</b> คน<br>ห้องใหม่ ${r.cls} ห้อง · ครูที่ปรึกษาใหม่ ${r.tea} คน`);renderMobileNav();refresh();},
   'clear-lates':async()=>{if(!await confirmBox('ล้างบันทึกการมาสายทั้งหมด?',`จะลบ <b>${DB.lates.length}</b> รายการ และไม่สามารถกู้คืนได้<br><span class="text-sm">แนะนำให้สำรองข้อมูลก่อน</span>`,{ok:'ล้างข้อมูล'}))return;await withLoading(()=>{DB.lates=[];saveDB();},'กำลังล้างข้อมูล...');toast('success','ล้างบันทึกการมาสายเรียบร้อย');refresh();},
-  'reset-all':async()=>{if(!await confirmBox('ลบข้อมูลทั้งหมด?','นักเรียน ครู ชั้นเรียน และบันทึกการมาสายทั้งหมดจะถูกลบ<br><b>ไม่สามารถกู้คืนได้</b>',{ok:'ลบทั้งหมด'}))return;await withLoading(()=>{const st=DB.settings;delete st.demo;DB=seed(st);saveDB();},'กำลังเริ่มต้นระบบใหม่...',700);S.dash=null;toast('success','เริ่มต้นระบบใหม่เรียบร้อย');refresh();},
+  'reset-all':async()=>{if(!await confirmBox('ลบข้อมูลทั้งหมด?','นักเรียน ครู ชั้นเรียน บันทึกการมาสาย และบันทึกการลาทั้งหมดจะถูกลบ<br><b>ไม่สามารถกู้คืนได้</b>',{ok:'ลบทั้งหมด'}))return;await withLoading(()=>{const st=DB.settings;delete st.demo;DB=seed(st);saveDB();},'กำลังเริ่มต้นระบบใหม่...',700);S.dash=null;toast('success','เริ่มต้นระบบใหม่เรียบร้อย');refresh();},
   'del-logo':async()=>{if(!await confirmBox('ลบโลโก้?','ระบบจะกลับไปใช้ไอคอนเริ่มต้น',{ok:'ลบโลโก้'}))return;await withLoading(()=>{DB.settings.logo='';saveDB();});renderBrand();render();toast('success','ลบโลโก้เรียบร้อย');},
   'save-theme':async()=>{await withLoading(()=>{DB.settings.theme=structuredClone(themeDraft);saveDB();},'กำลังบันทึกธีม...');applyTheme();renderBrand();toast('success','บันทึกธีมเรียบร้อย');},
   'reset-theme':async()=>{if(!await confirmBox('คืนค่าธีมเริ่มต้น?','สีทั้งหมดจะกลับเป็นค่าเริ่มต้น (ต้องกดบันทึกธีมเพื่อใช้ถาวร)',{icon:'question',ok:'คืนค่าเริ่มต้น',danger:false}))return;themeDraft=structuredClone(DEFAULT_THEME);keepDraft=true;applyTheme(themeDraft);renderMenu();render();},
   'cancel-theme':()=>{themeDraft=null;applyTheme();renderMenu();render();toast('info','ยกเลิกการเปลี่ยนแปลงธีม');},
 };
+// คำสั่งของระบบการลา
+Object.assign(ACT,{
+  'rec-leave':id=>recordLeave(id),
+  'unrec-leave':id=>{const l=DB.leaves.find(x=>x.studentId===id&&x.date===S.lr.date);if(!l)return;
+    if(!canUndo(l.id))return alertBox('info','บันทึกไว้แล้ว',`นักเรียนคนนี้มีบันทึก${ltOf(l.type).label}ในวันนี้แล้ว<br><span class="text-sm">หากต้องการแก้ไข กรุณาติดต่อผู้ดูแลระบบ</span>`);delLeave(l.id);},
+  'edit-leave':id=>leaveForm(id),'del-leave':id=>delLeave(id),
+  'ld-clear-sel':()=>{S.ldSel.clear();PAGES['leave-daily'].fill();},
+  'ld-del-sel':()=>delLeaves([...S.ldSel],'ลบรายการที่เลือก?'),
+  'ld-del-all':()=>delLeaves(PAGES['leave-daily'].rows().map(x=>x.id),'ลบทั้งหมดที่แสดงอยู่?'),
+  'csv-ld':async()=>{const rows=PAGES['leave-daily'].rows();await withLoading(()=>downloadCSV(`รายงานการลา_${S.ld.date}.csv`,leaveCsvRows(rows)),'กำลังส่งออกไฟล์...');toast('success','ส่งออกไฟล์ CSV เรียบร้อย');},
+  'csv-lm':async()=>{const p=PAGES['leave-monthly'];await withLoading(()=>downloadCSV(`สรุปการลา_${S.lm}.csv`,[['อันดับ','ชั้น/ห้อง','เลขที่','ชื่อ-สกุล','ลาป่วย (วัน)','ลากิจ (วัน)','รวม (วัน)','ล่าสุด'],...p.rank.map((x,i)=>[i+1,clsLabel(x.c),x.s.no,stuName(x.s),x.sick,x.personal,x.n,x.last])]),'กำลังส่งออกไฟล์...');toast('success','ส่งออกไฟล์ CSV เรียบร้อย');},
+  'csv-leaves-all':async()=>{await withLoading(()=>downloadCSV(`การลาทั้งหมด_${today()}.csv`,leaveCsvRows(DB.leaves.map(enrich).sort((a,b)=>a.date.localeCompare(b.date)||sortLate(a,b)))),'กำลังส่งออกไฟล์...');toast('success','ส่งออกไฟล์ CSV เรียบร้อย');},
+  'clear-leaves':async()=>{if(!await confirmBox('ล้างบันทึกการลาทั้งหมด?',`จะลบ <b>${DB.leaves.length}</b> รายการ และไม่สามารถกู้คืนได้<br><span class="text-sm">แนะนำให้สำรองข้อมูลก่อน</span>`,{ok:'ล้างข้อมูล'}))return;await withLoading(()=>{DB.leaves=[];saveDB();},'กำลังล้างข้อมูล...');S.ldSel.clear();toast('success','ล้างบันทึกการลาเรียบร้อย');refresh();},
+});
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const fn=ACT[el.dataset.act];if(fn){e.preventDefault();fn(el.dataset.id,el,e);}});
 document.addEventListener('click',e=>{if(e.target.closest('.menu-item'))closeDrawer();});
 $('#jsonFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const fr=new FileReader();fr.onload=async()=>{
   const j=safeJSON(fr.result),data=j?.data||j;
   if(!data?.settings||!Array.isArray(data.students)||!Array.isArray(data.lates))return alertBox('error','ไฟล์ไม่ถูกต้อง','ไม่ใช่ไฟล์สำรองข้อมูลของระบบนี้');
-  if(!await confirmBox('นำเข้าข้อมูลจากไฟล์?',`นักเรียน ${data.students.length} คน · บันทึกมาสาย ${data.lates.length} รายการ<br>ข้อมูลปัจจุบันจะถูกแทนที่`,{icon:'question',ok:'นำเข้าข้อมูล',danger:false}))return;
+  if(!await confirmBox('นำเข้าข้อมูลจากไฟล์?',`นักเรียน ${data.students.length} คน · บันทึกมาสาย ${data.lates.length} รายการ · บันทึกการลา ${(data.leaves||[]).length} รายการ<br>ข้อมูลปัจจุบันจะถูกแทนที่`,{icon:'question',ok:'นำเข้าข้อมูล',danger:false}))return;
   await withLoading(()=>{
     if(GS.on){TBL.forEach(k=>{if(!Array.isArray(data[k]))data[k]=[];});DB=data;normalizeSettings();saveDB();} // ส่งความต่างทั้งหมดขึ้นชีต
     else{localStorage.setItem(KEY,JSON.stringify(data));loadDB();saveDB();}},'กำลังนำเข้าข้อมูล...',700);
@@ -1856,7 +2270,7 @@ addEventListener('resize',()=>{if(tour)placeTour();});
 const TOUR=[
   {icon:'ph-hand-waving',title:'ยินดีต้อนรับ!',text:'ระบบบันทึกการมาโรงเรียนสาย ช่วยให้คุณครู<b>บันทึก ติดตาม และสรุปรายงาน</b>นักเรียนที่มาสายได้ง่ายและรวดเร็ว ใช้งานได้ทั้งคอมพิวเตอร์และมือถือ<br>มาทำความรู้จักระบบกันภายใน 1 นาที ✨'},
   {sel:'#recCta',icon:'ph-alarm',title:'ปุ่มบันทึกนักเรียนมาสาย',text:'ปุ่มใหญ่นี้อยู่หน้าแรกเสมอ กดแล้วไปหน้าบันทึกทันที ค้นหาชื่อนักเรียน หรือเลือกห้องแล้วแตะชื่อเพื่อบันทึกเวลามาสาย'},
-  {sel:'#sidebar',icon:'ph-squares-four',title:'เมนูกลุ่มงาน',text:'เมนูจัดเป็นกลุ่มงาน — ภาพรวม · บันทึก · รายงาน · จัดการข้อมูล · ตั้งค่า แต่ละกลุ่มมีสีประจำ และมีเมนูย่อย คลิกหัวกลุ่มเพื่อพับ/ขยาย'},
+  {sel:'#sidebar',icon:'ph-squares-four',title:'เมนูกลุ่มงาน',text:'เมนูจัดเป็นกลุ่มงาน — ภาพรวม · บันทึก · รายงาน · การลาของนักเรียน · จัดการข้อมูล · ตั้งค่า แต่ละกลุ่มมีสีประจำ และมีเมนูย่อย คลิกหัวกลุ่มเพื่อพับ/ขยาย'},
   {sel:'#btnCollapse',icon:'ph-sidebar-simple',title:'ย่อ / ขยายแถบเมนู',text:'กดเพื่อย่อเมนูเหลือเพียงไอคอน เพิ่มพื้นที่แสดงข้อมูลด้านขวาให้กว้างขึ้น'},
   {sel:'#btnMenuMobile',icon:'ph-list',title:'เปิดเมนูด้านข้าง',text:'บนมือถือ แตะปุ่มนี้เพื่อเลื่อนเมนูกลุ่มงานออกมาจากด้านข้าง'},
   {sel:'#dashApps',icon:'ph-app-store-logo',title:'เมนูทางลัดสไตล์สมาร์ตโฟน',text:'ไอคอนสีสันแบบ iPhone แตะเพื่อไปยังหน้าที่ต้องการได้ทันที'},
