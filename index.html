@@ -534,12 +534,12 @@ function saveDB(){
 }
 function maps(){if(_mapsVer!==_ver){_maps={cls:new Map(DB.classes.map(c=>[c.id,c])),stu:new Map(DB.students.map(s=>[s.id,s])),tea:new Map(DB.teachers.map(t=>[t.id,t]))};_mapsVer=_ver;}return _maps;}
 
-/* ============================== Cloud: Google Sheets (Google Apps Script) ==============================
- * เปิดผ่านเว็บ (http/https) → อ่าน/เขียนข้อมูลที่ Google Sheets ผ่าน Apps Script (GS_URL)
+/* ============================== Cloud: Cloudflare Worker + D1 ==============================
+ * เปิดผ่านเว็บ (http/https) → อ่าน/เขียนข้อมูลที่ฐานข้อมูล D1 ผ่าน Cloudflare Worker (GS_URL)
  * เปิดไฟล์ในเครื่อง (file://), localhost หรือใส่ ?local → เก็บในเบราว์เซอร์ (localStorage) เหมือนเดิม
  * การบันทึก: เทียบกับสำเนาล่าสุดจากชีต แล้วส่งเฉพาะแถวที่เพิ่ม/แก้/ลบ (ส่งไม่ได้จะลองใหม่อัตโนมัติ)
  * การรับข้อมูล: ตรวจเลขเวอร์ชันทุก 25 วินาที และเมื่อกลับมาที่หน้าเว็บ แล้วโหลดเฉพาะแผ่นงานที่เปลี่ยน */
-const GS_URL='https://script.google.com/macros/s/AKfycbxqzr98yg-vrVg9cYZ7PZ1zWx-CwvAk2cyzPXf51sUTKXSwfDzeW9BKnwY0ozejIDWz/exec';
+const GS_URL='https://mwlatenesstrackingsystem.keattisak.workers.dev/api';
 const TBL=['terms','classes','students','teachers','lates'],PARTS=['settings',...TBL];
 const BRAND_KEYS=['title','school','logo','theme'];
 const TKA='mlLate.gs.admin',TKT='mlLate.gs.teacher';
@@ -565,7 +565,7 @@ async function api(a,body={}){
   try{r=await fetch(GS.url,{method:'POST',headers:{'content-type':'text/plain;charset=utf-8'},body:JSON.stringify({a,...body}),redirect:'follow'});}
   catch(e){throw gsErr('network',e.message);}
   if(!r.ok)throw gsErr('network','HTTP '+r.status);
-  let j;try{j=await r.json();}catch(e){throw gsErr('network','ตอบกลับไม่ใช่ JSON (ตรวจการ Deploy ของ Apps Script)');}
+  let j;try{j=await r.json();}catch(e){throw gsErr('network','ตอบกลับไม่ใช่ JSON (ตรวจการ Deploy ของ Worker)');}
   if(!j.ok)throw gsErr(j.error||'server',j.message);
   return j;
 }
@@ -671,8 +671,8 @@ const gsIdle=async(ms=15000)=>{const t=Date.now();while((GS.busy||GS.out.length)
 addEventListener('beforeunload',e=>{if(GS.on&&(GS.busy||GS.out.length)){e.preventDefault();e.returnValue='';}});
 
 /* ---------- เข้าใช้งาน ---------- */
-const loginErr=e=>({bad_login:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',bad_code:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',no_code:'ยังไม่ได้ตั้งรหัสผ่านของครูใน Apps Script (TEACHER_PASSWORD)',
-  no_admin:'ยังไม่ได้ตั้งรหัสผ่านผู้ดูแลใน Apps Script (Script property: ADMIN_PASSWORD)',locked:'ลองผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่',
+const loginErr=e=>({bad_login:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',bad_code:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',no_code:'ยังไม่ได้ตั้งรหัสผ่านของครู (TEACHER_PASSWORD ของ Worker)',
+  no_admin:'ยังไม่ได้ตั้งรหัสผ่านผู้ดูแล (ADMIN_PASSWORD ของ Worker)',locked:'ลองผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่',
   network:'เชื่อมต่อระบบไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต',auth:'สิทธิ์เข้าใช้งานหมดอายุ'}[e?.code]||'เข้าใช้งานไม่สำเร็จ ('+(e?.message||e?.code||'error')+')');
 // โหลดข้อมูลทั้งหมดด้วยโทเค็นที่มี (ผู้ดูแลก่อน แล้วจึงครู) → false ถ้าไม่มีสิทธิ์
 async function gsEnter(){

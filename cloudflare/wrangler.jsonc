@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // https://mwlatenesstrackingsystem.keattisak.workers.dev  (หน้าเว็บ + API ที่ /api)
+  "name": "mwlatenesstrackingsystem",
+  "account_id": "c5b2b7db23354c3d7c6718db4e1b8822",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // หน้าเว็บ (สร้างจาก ../index.html ด้วยคำสั่ง node build.mjs — ไม่มีรายชื่อนักเรียน/รหัสผ่านฝังในไฟล์)
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api", "/api/*"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "mwlate-db", "database_id": "e94c5803-e96f-4454-a344-24b4b7fb4246" }
+  ],
+  // รหัสผ่านเริ่มต้นเป็นค่าลับ (ไม่อยู่ในไฟล์):  wrangler secret put ADMIN_PASSWORD  /  wrangler secret put TEACHER_PASSWORD
+  "observability": { "enabled": true }
+}
